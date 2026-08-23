@@ -16,7 +16,9 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import torch
 import torch.nn as nn
+torch.set_num_threads(1)
 from torchvision import models, transforms
+import gc
 from PIL import Image
 
 # ── constants (must match prep.py exactly) ───────────────────────────────────
@@ -284,7 +286,7 @@ def analyze(audio_file) -> dict:
     base_c  = float(_infer(_audio_to_tensor(probe))[top_idx])
 
     # Fine-grained occlusion sweep (0.5s windows) for evidence heatmap
-    OCCL_WINDOW = 0.5  # seconds
+    OCCL_WINDOW = 1.0  # seconds (reduced from 0.5 for memory on free tier)
     occl_samples = int(OCCL_WINDOW * SR)
     n_windows = int(CYCLE_SECS / OCCL_WINDOW)
 
@@ -302,6 +304,9 @@ def analyze(audio_file) -> dict:
         if drop > best_drop:
             best_drop = drop
             salient = (t0_w, t1_w)
+
+    del probe, muted
+    gc.collect()
 
     # Evidence regions: windows where drop is above 50% of peak drop
     drop_threshold = max(best_drop * 0.5, 0.01) if best_drop > 0 else 0.01
@@ -325,3 +330,5 @@ def analyze(audio_file) -> dict:
         "spec":             spec,
         "gradcam":          gradcam_map,
     }
+    del y, probe
+    gc.collect()
