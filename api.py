@@ -1,5 +1,5 @@
 # api.py - EchoAssist FastAPI backend
-# Run: .venv/Scripts/uvicorn.exe api:app --reload --port 8000
+# Run: uvicorn api:app --reload --port 8080
 import io
 import tempfile
 from pathlib import Path

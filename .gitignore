@@ -1,6 +1,7 @@
-﻿data/
+data/
 spectrograms/
 metrics_out/
-*.pth
 __pycache__/
 .venv/
+.wrangler/
+.freebuff/
