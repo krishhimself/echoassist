@@ -8,6 +8,11 @@ Constants re-exported for app.py:
     SR, CYCLE_SECS, CYCLE_SAMPLES, N_MELS, N_FFT, HOP_LENGTH, CLASSES
 """
 
+import os
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("MKL_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 from pathlib import Path
 import numpy as np
 import librosa
@@ -18,8 +23,9 @@ import torch
 import torch.nn as nn
 torch.set_num_threads(1)
 from torchvision import models, transforms
-import gc
 from PIL import Image
+
+import gc
 
 # ── constants (must match prep.py exactly) ───────────────────────────────────
 SR            = 4000
@@ -283,10 +289,12 @@ def analyze(audio_file) -> dict:
     quality_reason = sq_reason if quality == "good" else f"Low classification confidence ({confidence:.0%})"
 
     probe   = _pad_or_trim(y, CYCLE_SAMPLES)
+
+    probe_copy = probe.copy()
     base_c  = float(_infer(_audio_to_tensor(probe))[top_idx])
 
     # Fine-grained occlusion sweep (0.5s windows) for evidence heatmap
-    OCCL_WINDOW = 1.0  # seconds (reduced from 0.5 for memory on free tier)
+    OCCL_WINDOW = 1.0  # seconds
     occl_samples = int(OCCL_WINDOW * SR)
     n_windows = int(CYCLE_SECS / OCCL_WINDOW)
 
@@ -305,7 +313,7 @@ def analyze(audio_file) -> dict:
             best_drop = drop
             salient = (t0_w, t1_w)
 
-    del probe, muted
+    del muted, probe_copy
     gc.collect()
 
     # Evidence regions: windows where drop is above 50% of peak drop
@@ -330,5 +338,3 @@ def analyze(audio_file) -> dict:
         "spec":             spec,
         "gradcam":          gradcam_map,
     }
-    del y, probe
-    gc.collect()
