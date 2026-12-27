@@ -1,6 +1,6 @@
 """
-app.py  —  EchoAssist Streamlit dashboard (Multi-Label Classification + Grad-CAM Integration)
-Run: .venv\Scripts\streamlit.exe run app.py
+app.py  —  EchoAssist Streamlit dashboard
+Run: python -m streamlit run app.py
 """
 
 import io
@@ -16,13 +16,13 @@ import soundfile as sf
 import streamlit as st
 
 from predict import (
-    CLASSES, HOP_LENGTH, N_FFT, N_MELS, SR,
-    analyze, predict_cycle, generate_gradcam,
+    BASE_DIR, CYCLE_SAMPLES, CYCLE_SECS, HOP_LENGTH, N_FFT, N_MELS, SR,
+    ModelNotReady, _load_model, analyze, predict_cycle, generate_gradcam,
 )
 
 # ── config ────────────────────────────────────────────────────────────────────
-DATA_DIR    = Path("data/ICBHI_final_database")
-SAMPLES_DIR = Path("samples")
+DATA_DIR    = BASE_DIR / "data" / "ICBHI_final_database"
+SAMPLES_DIR = BASE_DIR / "samples"
 
 LABEL_COLORS = {
     "normal":  "#4CAF50",
@@ -129,16 +129,17 @@ def full_spectrogram(y: np.ndarray) -> np.ndarray:
 
 # ── plotting ──────────────────────────────────────────────────────────────────
 
-def plot_spectrogram(spec: np.ndarray, duration: float,
+def plot_spectrogram(spec: np.ndarray, start: float, end: float,
                      salient: tuple | None = None,
                      gradcam: np.ndarray | None = None,
                      heatmap_timeline: list | None = None) -> plt.Figure:
     fig, ax = plt.subplots(figsize=(10, 2.5))
     ax.imshow(np.flipud(spec), aspect="auto", origin="upper", cmap="magma",
-              extent=[0, duration, 0, N_MELS])
-    if gradcam is not None:
+              extent=[start, end, 0, N_MELS])
+    if gradcam is not None:   # always covers 5 s, even when the spectrogram is longer
         ax.imshow(gradcam, aspect="auto", origin="upper", cmap="jet",
-                  alpha=0.45, extent=[0, duration, 0, N_MELS])
+                  alpha=0.45, extent=[start, start + CYCLE_SECS, 0, N_MELS])
+        ax.set_xlim(start, end)
     ax.set_xlabel("Time (s)")
     ax.set_ylabel("Mel bin")
     title = "Mel Spectrogram + Grad-CAM Heatmap" if gradcam is not None else "Mel Spectrogram"
@@ -232,8 +233,14 @@ def confidence_badge_html(label: str, confidence: float) -> str:
 # ── page layout ───────────────────────────────────────────────────────────────
 
 st.set_page_config(page_title="EchoAssist", layout="wide")
-st.title("EchoAssist - Multi-Label Lung Sound Classifier & Grad-CAM Explainability")
-st.caption("Multi-label binary classification: normal / crackle / wheeze / both with Grad-CAM feature attribution")
+st.title("EchoAssist - Lung Sound Classifier & Grad-CAM Explainability")
+st.caption("Four classes: normal / crackle / wheeze / both, with Grad-CAM feature attribution")
+
+try:
+    _load_model()
+except ModelNotReady as exc:
+    st.error(f"Analysis is switched off: {exc}")
+    st.stop()
 
 # ── sidebar: input controls & model benchmark ────────────────────────────────
 with st.sidebar:
@@ -265,11 +272,10 @@ with st.sidebar:
 
     with st.expander("📊 Model Benchmark & Architecture"):
         st.markdown(
-            "**Multi-Label Model Upgrade**\n"
-            "- **Architecture:** ResNet18 Multi-Label Binary Classification\n"
+            "- **Architecture:** ResNet18, 4 classes\n"
             "- **Explainability:** Grad-CAM Layer4 Heatmaps & Occlusion Analysis\n"
             "- **Evaluation Split:** Patient-Independent (100 train / 26 test)\n"
-            "- **Macro Recall:** `40.0%` (Baseline: `25.0%`)"
+            "- **Macro Recall:** `40.8%` (Baseline: `25.0%`)"
         )
         if Path("confusion_matrix.png").exists():
             st.image("confusion_matrix.png", caption="Patient-Independent Confusion Matrix")
@@ -332,8 +338,8 @@ def show_analyze_result(audio_source, display_name: str) -> None:
         with tab1:
             st.pyplot(
                 plot_spectrogram(
-                    result["spec"], 
-                    5.0, 
+                    result["spec"],
+                    *result["window"],
                     salient=result["salient"], 
                     heatmap_timeline=result.get("heatmap_timeline")
                 ),
@@ -375,7 +381,7 @@ def show_analyze_result(audio_source, display_name: str) -> None:
         with tab2:
             if "gradcam" in result:
                 st.pyplot(
-                    plot_spectrogram(result["spec"], 5.0, gradcam=result["gradcam"]),
+                    plot_spectrogram(result["spec"], *result["window"], gradcam=result["gradcam"]),
                     use_container_width=True,
                 )
                 st.caption(
@@ -388,7 +394,7 @@ def show_analyze_result(audio_source, display_name: str) -> None:
         st.pyplot(plot_confidence(result["all_probs"]), use_container_width=True)
 
     if result["cycles"]:
-        st.subheader("Predicted cycles")
+        st.subheader("Predicted segments")
         cycles    = result["cycles"]
         total_dur = cycles[-1][1]
         st.pyplot(
@@ -486,7 +492,7 @@ else:
 
         st.caption(f"Duration: {duration:.1f} s  |  Annotated cycles: {len(gt_cycles)}")
 
-        with st.spinner("Running multi-label inference on each annotated cycle…"):
+        with st.spinner("Classifying each annotated cycle…"):
             results = run_gallery_inference(y, gt_cycles)
 
         if not results:
@@ -503,10 +509,10 @@ else:
 
             tab1, tab2 = st.tabs(["📊 Mel Spectrogram", "🔥 Grad-CAM Feature Heatmap"])
             with tab1:
-                st.pyplot(plot_spectrogram(disp_spec, disp_dur), use_container_width=True)
+                st.pyplot(plot_spectrogram(disp_spec, 0, disp_dur), use_container_width=True)
             with tab2:
-                st.pyplot(plot_spectrogram(disp_spec, disp_dur, gradcam=gradcam_map), use_container_width=True)
-                st.caption("🔥 **Grad-CAM Activation Heatmap:** Shows spatial frequency & time regions that activated CNN layers.")
+                st.pyplot(plot_spectrogram(disp_spec, 0, disp_dur, gradcam=gradcam_map), use_container_width=True)
+                st.caption("🔥 **Grad-CAM Activation Heatmap:** frequency and time regions that activated the network, for the first 5 seconds.")
 
             st.subheader("Cycle timeline")
             pred_row = [(t0, t1, pred) for t0, t1, pred, _ in results]

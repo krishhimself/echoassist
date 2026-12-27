@@ -75,9 +75,13 @@ nav {
   padding: 1.5rem 3rem;
   display: flex; align-items: center; justify-content: space-between;
   opacity: 0; transform: translateY(-8px);
-  transition: opacity 0.6s var(--ease-out) 1.8s, transform 0.6s var(--ease-out) 1.8s;
+  transition: opacity 0.6s var(--ease-out) 1.8s, transform 0.6s var(--ease-out) 1.8s,
+              background 0.25s, box-shadow 0.25s, padding 0.25s;
 }
 nav.show { opacity: 1; transform: translateY(0); }
+/* Solid once the page moves, so content no longer shows through the header */
+nav.scrolled { background: var(--navy); box-shadow: 0 1px 0 var(--echo30); padding-top: 1rem; padding-bottom: 1rem; }
+section, #result-panel { scroll-margin-top: 5.5rem; }
 .nav-logo { display: flex; align-items: center; gap: 10px; text-decoration: none; }
 .nav-logo svg { width: 36px; height: 36px; }
 .nav-wordmark { font-size: 0.9rem; font-weight: 400; letter-spacing: 0.1em; color: var(--mist); }
@@ -278,7 +282,8 @@ nav.show { opacity: 1; transform: translateY(0); }
   overflow: hidden; border: 1px solid var(--echo30);
   background: rgba(36,59,83,0.3); backdrop-filter: blur(6px);
 }
-#lens-canvas { width: 100%; height: 200px; display: block; cursor: crosshair; }
+/* pan-y: a finger can move the lens sideways and still scroll the page */
+#lens-canvas { width: 100%; height: 200px; display: block; cursor: crosshair; touch-action: pan-y; }
 .lens-caption {
   margin-top: 1.5rem; text-align: center;
   font-size: 0.75rem; letter-spacing: 0.08em;
@@ -339,6 +344,21 @@ nav.show { opacity: 1; transform: translateY(0); }
 .sample-chip[data-class="wheeze"] { --chip-c: #6EB8A0; }
 .sample-chip[data-class="both"] { --chip-c: #C07AA0; }
 
+/* Connection and setup messages */
+.samples-msg { font-size: 0.8rem; line-height: 1.7; color: rgba(220,234,246,0.65); }
+.samples-msg code, .notice code {
+  font-size: 0.75rem; color: var(--cream); background: rgba(0,0,0,0.2);
+  padding: 0.15rem 0.4rem; border-radius: 2px; word-break: break-word;
+}
+.link-btn { color: var(--cream); text-decoration: underline; text-underline-offset: 3px; }
+.notice {
+  border: 1px solid rgba(229,185,128,0.4); background: rgba(229,185,128,0.08);
+  border-radius: 4px; padding: 1rem 1.25rem; margin-bottom: 2rem;
+  font-size: 0.85rem; line-height: 1.6; color: var(--mist);
+}
+.notice strong { display: block; color: #E5B980; font-weight: 500; }
+.notice[hidden] { display: none; }
+
 /* Analyse button */
 .analyze-btn {
   display: inline-flex; align-items: center; gap: 0.75rem;
@@ -378,7 +398,7 @@ nav.show { opacity: 1; transform: translateY(0); }
   display: grid; grid-template-columns: 1fr 340px; gap: 2rem;
   margin-bottom: 2rem;
 }
-.result-main {}
+.result-main { min-width: 0; }   /* a wide table scrolls inside, instead of widening the page */
 .result-aside {}
 
 /* Result header */
@@ -412,9 +432,10 @@ nav.show { opacity: 1; transform: translateY(0); }
 }
 .result-conf-label {
   font-size: 0.65rem; letter-spacing: 0.15em; text-transform: uppercase;
-  color: rgba(220,234,246,0.45);
+  color: rgba(220,234,246,0.45); white-space: nowrap;
 }
 .quality-badge {
+  white-space: nowrap;
   font-size: 0.65rem; font-weight: 500; letter-spacing: 0.15em;
   text-transform: uppercase; padding: 0.3rem 0.7rem; border-radius: 2px;
 }
@@ -496,7 +517,7 @@ nav.show { opacity: 1; transform: translateY(0); }
   background: rgba(143,196,232,0.07);
   color: rgba(220,234,246,0.75);
 }
-.quality-reason-banner .qr-icon { font-size: 1.1rem; flex-shrink: 0; margin-top: 0.05rem; }
+.quality-reason-banner .qr-icon { font-size: 1.1rem; line-height: 1.24rem; flex-shrink: 0; }   /* one line of text */
 
 /* Gradcam */
 .gradcam-wrap {
@@ -653,6 +674,7 @@ footer {
   .orbit-card { width: 180px; padding: 1.25rem; }
   .orbit-headline { display: none; }
   .samples-row { flex-direction: column; }
+  .result-meta-row { flex-wrap: wrap; gap: 1rem 1.5rem; }
 }
 </style>
 </head>
@@ -705,7 +727,7 @@ footer {
     <div class="hero-right">
       <div id="hero-canvas-wrap">
         <canvas id="hero-canvas" width="800" height="560"></canvas>
-        <span class="hero-canvas-label">Live acoustic signal · SR 4 kHz</span>
+        <span class="hero-canvas-label">Illustrative acoustic signal</span>
       </div>
     </div>
   </div>
@@ -739,7 +761,7 @@ footer {
         </div>
         <div class="orbit-card-num">01</div>
         <div class="orbit-card-title">Listen</div>
-        <div class="orbit-card-desc">Raw respiratory audio recorded at 4 kHz. Every breath cycle becomes an individual sample.</div>
+        <div class="orbit-card-desc">A breathing recording, split into 5-second segments. Each one is analysed on its own.</div>
       </div>
 
       <div class="orbit-card" data-idx="1" id="oc1">
@@ -797,7 +819,7 @@ footer {
         </div>
         <div class="orbit-card-num">05</div>
         <div class="orbit-card-title">Confidence</div>
-        <div class="orbit-card-desc">Multi-label binary scores tell you not just what was found, but how certain the model is — and when to decline.</div>
+        <div class="orbit-card-desc">Four scores show what was found, what else was possible, and when to treat the answer with care.</div>
       </div>
     </div>
 
@@ -819,8 +841,8 @@ footer {
     <canvas id="lens-canvas" width="1440" height="400"></canvas>
   </div>
   <p class="lens-caption">
-    Move your cursor over the spectrogram to focus the acoustic lens.<br>
-    Salient region highlighted when a classification is available.
+    Move across the spectrogram to bring it into focus.<br>
+    After an analysis it shows your recording, with the most influential second marked.
   </p>
 </section>
 
@@ -832,12 +854,14 @@ footer {
       <h2 class="analysis-h2">Analyse a recording.</h2>
     </div>
 
+    <div class="notice" id="server-notice" role="status" hidden></div>
+
     <!-- Upload -->
     <div class="upload-zone" id="upload-zone">
       <div class="upload-icon" aria-hidden="true">◎</div>
       <p class="upload-text">
         <strong>Drop a file here</strong> or click to select<br>
-        <span>WAV · MP3 · FLAC · OGG · up to 50 MB</span>
+        <span>WAV · MP3 · FLAC · OGG · up to 10 minutes, 50 MB</span>
       </p>
       <input type="file" id="file-input" accept=".wav,.mp3,.flac,.ogg" aria-label="Upload audio file">
     </div>
@@ -845,7 +869,7 @@ footer {
     <!-- Sample gallery -->
     <p class="samples-label">Or choose a curated sample</p>
     <div class="samples-row" id="samples-row">
-      <span style="font-size:0.75rem;color:rgba(220,234,246,0.4)">Loading samples…</span>
+      <span class="samples-msg">Connecting to the analysis server…</span>
     </div>
 
     <button class="analyze-btn" id="analyze-btn" disabled>
@@ -883,7 +907,22 @@ footer {
 /* ══════════════════════════════════════════════════════════════════════════
    CONFIG
 ══════════════════════════════════════════════════════════════════════════ */
-const API = window.ECHO_API || (window.location.hostname === 'localhost' ? window.location.origin : 'https://echoassist-m6h6.onrender.com');
+// Opened on your own computer, the site looks for a local server. A deployed copy uses the hosted one.
+// Set window.ECHO_API before this script to force a particular address.
+const HOSTED_API = 'https://echoassist-m6h6.onrender.com';
+const IS_LOCAL = /^($|localhost$|127\.|0\.0\.0\.0$|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\]$)/.test(location.hostname);
+const MAX_UPLOAD_MB = 50;
+let API = null;   // filled in by connect()
+
+function apiCandidates() {
+  const host = location.hostname || 'localhost';
+  return [...new Set([
+    window.ECHO_API,
+    location.protocol.startsWith('http') && location.origin,   // site and API served together
+    ...(IS_LOCAL ? [`http://${host}:8080`, `http://${host}:8000`] : [HOSTED_API]),
+  ].filter(Boolean))];
+}
+
 const REDUCE_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -900,6 +939,7 @@ const REDUCE_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matc
     overlay.classList.add('done');
     document.getElementById('nav').classList.add('show');
     document.getElementById('hero-inner').classList.add('show');
+    startHeroCanvas();
     return;
   }
 
@@ -964,16 +1004,16 @@ function startHeroCanvas() {
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
   const W = canvas.width, H = canvas.height;
-  let t = 0, active = true;
+  let t = 0, active = false, looping = false;
 
   const obs = new IntersectionObserver(entries => {
     active = entries[0].isIntersecting;
-    if (active) frame();
+    if (active && !looping) { looping = true; frame(); }
   }, { threshold: 0 });
   obs.observe(canvas);
 
   function frame() {
-    if (!active || REDUCE_MOTION) return;
+    if (!active) { looping = false; return; }
     ctx.clearRect(0, 0, W, H);
 
     // Background gradient
@@ -1012,10 +1052,57 @@ function startHeroCanvas() {
     }
     ctx.stroke();
 
+    if (REDUCE_MOTION) { looping = false; return; }   // one still picture is enough
     t += 0.008;
     requestAnimationFrame(frame);
   }
 }
+
+/* Header turns solid once the page is scrolled */
+(function header() {
+  const nav = document.getElementById('nav');
+  const update = () => nav.classList.toggle('scrolled', window.scrollY > 40);
+  window.addEventListener('scroll', update, { passive: true });
+  update();
+})();
+
+/* ══════════════════════════════════════════════════════════════════════════
+   DRAWING HELPERS — one pixel per value, scaled up by the browser
+══════════════════════════════════════════════════════════════════════════ */
+function hslToRgb(h, s, l) {
+  const f = n => {
+    const k = (n + h / 30) % 12;
+    return Math.round(255 * (l - s * Math.min(l, 1 - l) * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [f(0), f(8), f(4)];
+}
+const SPEC_COLOURS = Array.from({ length: 256 }, (_, i) => hslToRgb(270 - i / 255 * 180, 0.7, 0.15 + i / 255 * 0.55));
+const JET_COLOURS  = Array.from({ length: 256 }, (_, i) => {
+  const v = i / 255, ramp = x => Math.round(255 * Math.max(0, Math.min(1, x)));
+  if (v < 0.25) return [0, 0, ramp(0.5 + v * 2)];
+  if (v < 0.5)  return [0, ramp((v - 0.25) * 4), 255];
+  if (v < 0.75) return [ramp((v - 0.5) * 4), 255, ramp(1 - (v - 0.5) * 4)];
+  return [255, ramp(1 - (v - 0.75) * 4), 0];
+});
+
+function toBitmap(data, paint, firstRowAtBottom) {
+  const rows = data.length, cols = data[0].length;
+  const canvas = document.createElement('canvas');
+  canvas.width = cols; canvas.height = rows;
+  const ctx = canvas.getContext('2d'), img = ctx.createImageData(cols, rows);
+  data.forEach((row, r) => {
+    const y = firstRowAtBottom ? rows - 1 - r : r;
+    row.forEach((v, c) => img.data.set(paint(v, r), (y * cols + c) * 4));
+  });
+  ctx.putImageData(img, 0, 0);
+  return canvas;
+}
+const byte = v => Math.round(255 * Math.max(0, Math.min(1, v)));
+
+// Spectrogram row 0 is the LOWEST frequency, so it goes at the bottom.
+const specBitmap = spec => toBitmap(spec, db => [...SPEC_COLOURS[byte((db + 80) / 80)], 255], true);
+// Grad-CAM row 0 is the HIGHEST frequency (the model sees the picture flipped), so it goes at the top.
+const camBitmap = (cam, alpha) => toBitmap(cam, v => [...JET_COLOURS[byte(v)], byte(alpha(v))], false);
 
 /* ══════════════════════════════════════════════════════════════════════════
    ORBIT / SCROLL INTERACTION
@@ -1033,7 +1120,7 @@ function startHeroCanvas() {
     ['Remove what is not the lung.', 'Downsampling and peak normalisation strip noise and equalise volume across recordings.'],
     ['Sound becomes an image.', 'A Mel-spectrogram translates frequency, time, and energy into a 64×157 matrix — ready for ResNet18.'],
     ['Show your reasoning.', 'Occlusion muting finds the decisive second. Grad-CAM traces the exact frequency contours that activated.'],
-    ['State what you know.', 'A multi-label binary classifier reports independent crackle and wheeze probability — and declines when uncertain.'],
+    ['State what you know.', 'Every class gets its own score, so a close call looks like a close call. Unusable recordings are declined.'],
   ];
 
   // Card geometry: arranged in a vertical stack with rotations
@@ -1112,121 +1199,100 @@ function startHeroCanvas() {
    ACOUSTIC LENS
 ══════════════════════════════════════════════════════════════════════════ */
 (function acousticLens() {
-  const wrap   = document.getElementById('lens-canvas-wrap');
   const canvas = document.getElementById('lens-canvas');
-  const ctx    = canvas.getContext('2d');
-  const W = canvas.width, H = canvas.height;
-  let mouseX = W / 2, mouseY = H / 2, lensR = 80;
-  let specData = null, salientPct = null;
-  let t = 0, active = true;
+  const ctx = canvas.getContext('2d');
+  const ZOOM = 1.8;
+  let W, H, R, px = 0.5, py = 0.5;        // lens position as a share of the canvas
+  let sharp, calm, salient = null, isReal = false;
+  let visible = false, looping = false, t = 0;
 
-  const obs = new IntersectionObserver(e => {
-    active = e[0].isIntersecting;
-    if (active) render();
-  }, { threshold: 0 });
-  obs.observe(canvas);
-
-  wrap.addEventListener('mousemove', e => {
-    const r = canvas.getBoundingClientRect();
-    mouseX = (e.clientX - r.left) / r.width * W;
-    mouseY = (e.clientY - r.top) / r.height * H;
-  });
-  wrap.addEventListener('touchmove', e => {
-    e.preventDefault();
-    const r = canvas.getBoundingClientRect();
-    const t2 = e.touches[0];
-    mouseX = (t2.clientX - r.left) / r.width * W;
-    mouseY = (t2.clientY - r.top) / r.height * H;
-  }, { passive: false });
-
-  function drawSpectrogram(data, ctxTarget, x0, y0, w, h) {
-    if (!data) {
-      // Ambient placeholder spectrogram
-      for (let row = 0; row < 32; row++) {
-        const y = y0 + (row / 32) * h;
-        const rowH = h / 32;
-        for (let col = 0; col < w; col += 3) {
-          const v = Math.max(0,
-            Math.sin(col * 0.015 + t * 0.5 + row * 0.2) *
-            Math.cos(row * 0.2) * 0.5 + 0.35
-          );
-          const hue = 195 + row * 1.5;
-          ctxTarget.fillStyle = `hsla(${hue},55%,55%,${v * 0.65})`;
-          ctxTarget.fillRect(x0 + col, y, 2, rowH - 0.5);
-        }
-      }
-    } else {
-      // Real spectrogram — data is flat array 64×157
-      const rows = 64, cols = 157;
-      const bw = w / cols, bh = h / rows;
-      data.forEach((row, ri) => {
-        row.forEach((val, ci) => {
-          const norm = Math.max(0, Math.min(1, (val + 80) / 80));
-          const hue = 240 - norm * 180;
-          ctxTarget.fillStyle = `hsla(${hue},70%,${20 + norm * 50}%,0.9)`;
-          ctxTarget.fillRect(x0 + ci * bw, y0 + (63 - ri) * bh, bw + 0.5, bh + 0.5);
-        });
-      });
-    }
+  function setImage(bitmap) {
+    sharp = bitmap;
+    calm = document.createElement('canvas');   // low-resolution copy: the unfocused view
+    calm.width = 40; calm.height = 12;
+    calm.getContext('2d').drawImage(bitmap, 0, 0, calm.width, calm.height);
   }
 
-  function render() {
-    if (REDUCE_MOTION || !active) return;
-    t += 0.006;
+  // Before the first analysis there is no recording to show, so draw a soft pattern instead
+  const ROW_COLOURS = Array.from({ length: 64 }, (_, r) => hslToRgb(195 + r * 0.75, 0.55, 0.55));
+  function setPattern() {
+    const data = Array.from({ length: 64 }, (_, r) => Array.from({ length: 157 }, (_, c) =>
+      Math.max(0, Math.sin(c * 0.14 + t * 0.5 + r * 0.1) * Math.cos(r * 0.1) * 0.5 + 0.35)));
+    setImage(toBitmap(data, (v, r) => [...ROW_COLOURS[r], byte(v * 0.65)], false));
+  }
+
+  function draw() {
+    const mx = px * W, my = py * H;
     ctx.clearRect(0, 0, W, H);
 
-    // Base spectrogram (dim)
-    drawSpectrogram(specData, ctx, 0, 0, W, H);
-
-    // Salient region highlight
-    if (salientPct) {
-      const sx = salientPct.x0 * W, sw = salientPct.width * W;
-      ctx.fillStyle = 'rgba(244,233,184,0.12)';
-      ctx.fillRect(sx, 0, sw, H);
-      ctx.strokeStyle = 'rgba(244,233,184,0.5)';
-      ctx.lineWidth = 1;
-      ctx.setLineDash([4, 3]);
-      ctx.strokeRect(sx, 0, sw, H);
-      ctx.setLineDash([]);
-      ctx.font = '9px Inter';
-      ctx.fillStyle = 'rgba(244,233,184,0.7)';
-      ctx.fillText('Salient', sx + 4, 14);
-    }
-
-    // Lens clip region — brighter, more detailed
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(mouseX, mouseY, lensR, 0, Math.PI * 2);
-    ctx.clip();
-
-    // Brighter redraw inside lens
-    ctx.globalAlpha = 1.5;
-    drawSpectrogram(specData, ctx, 0, 0, W, H);
+    ctx.imageSmoothingEnabled = true;
+    ctx.globalAlpha = 0.5;
+    ctx.drawImage(calm, 0, 0, W, H);
     ctx.globalAlpha = 1;
 
-    // Lens border
+    const band = () => {
+      if (!salient) return;
+      ctx.fillStyle = 'rgba(244,233,184,0.14)';
+      ctx.fillRect(salient.x0 * W, 0, salient.width * W, H);
+      ctx.fillStyle = 'rgba(244,233,184,0.7)';
+      ctx.fillRect(salient.x0 * W, 0, 1, H);
+      ctx.fillRect((salient.x0 + salient.width) * W - 1, 0, 1, H);
+    };
+    band();
+
+    // Inside the lens: full detail, magnified around the pointer
+    ctx.save();
+    ctx.beginPath(); ctx.arc(mx, my, R, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = '#243B53'; ctx.fillRect(mx - R, my - R, 2 * R, 2 * R);
+    ctx.translate(mx, my); ctx.scale(ZOOM, ZOOM); ctx.translate(-mx, -my);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(sharp, 0, 0, W, H);
+    band();
     ctx.restore();
-    ctx.beginPath();
-    ctx.arc(mouseX, mouseY, lensR, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(220,234,246,0.6)';
-    ctx.lineWidth = 1;
+
+    // The rim turns cream over the most influential second
+    const onSalient = salient && px >= salient.x0 && px <= salient.x0 + salient.width;
+    ctx.beginPath(); ctx.arc(mx, my, R, 0, Math.PI * 2);
+    ctx.strokeStyle = onSalient ? '#F4E9B8' : 'rgba(220,234,246,0.7)';
+    ctx.lineWidth = R / (onSalient ? 20 : 40);
     ctx.stroke();
-
-    // Inner mist ring
-    const grad = ctx.createRadialGradient(mouseX, mouseY, lensR * 0.6, mouseX, mouseY, lensR);
-    grad.addColorStop(0, 'rgba(220,234,246,0)');
-    grad.addColorStop(1, 'rgba(220,234,246,0.08)');
-    ctx.beginPath();
-    ctx.arc(mouseX, mouseY, lensR, 0, Math.PI * 2);
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    requestAnimationFrame(render);
   }
-  render();
 
-  // Expose so analysis can push real spec data
-  window._lens = { setSpec(d) { specData = d; }, setSalient(p) { salientPct = p; } };
+  function loop() {
+    if (!visible || isReal || REDUCE_MOTION) { looping = false; return; }
+    t += 0.006; setPattern(); draw();
+    requestAnimationFrame(loop);
+  }
+  function wake() { if (!looping) { looping = true; loop(); } }
+
+  // Match the canvas to its real size, so the lens stays round on every screen
+  function resize() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = canvas.width = Math.round(canvas.clientWidth * dpr);
+    H = canvas.height = Math.round(canvas.clientHeight * dpr);
+    R = 44 * dpr;
+    draw();
+  }
+
+  canvas.addEventListener('pointermove', e => {
+    const r = canvas.getBoundingClientRect();
+    const within = v => Math.max(0, Math.min(1, v));   // a finger can slide past the edge
+    px = within((e.clientX - r.left) / r.width);
+    py = within((e.clientY - r.top) / r.height);
+    if (!looping) draw();
+  });
+  setPattern();
+  new ResizeObserver(resize).observe(canvas);
+  new IntersectionObserver(e => { visible = e[0].isIntersecting; if (visible) wake(); }).observe(canvas);
+
+  // The analysis hands over the recording it just examined (or null to go back to the pattern)
+  window._lens = {
+    show(bitmap, region) {
+      isReal = !!bitmap; salient = region;
+      if (bitmap) setImage(bitmap); else setPattern();
+      draw(); wake();
+    }
+  };
 })();
 
 /* ══════════════════════════════════════════════════════════════════════════
@@ -1234,34 +1300,85 @@ function startHeroCanvas() {
 ══════════════════════════════════════════════════════════════════════════ */
 let selectedFile = null;
 let selectedSample = null;
-let lastResult = null;
-let sampleAudioEl = null;
+let busy = false;
 
 const uploadZone   = document.getElementById('upload-zone');
+const uploadText   = uploadZone.querySelector('.upload-text');
+const UPLOAD_HINT  = uploadText.innerHTML;
 const fileInput    = document.getElementById('file-input');
 const samplesRow   = document.getElementById('samples-row');
 const analyzeBtn   = document.getElementById('analyze-btn');
 const resultPanel  = document.getElementById('result-panel');
+const serverNotice = document.getElementById('server-notice');
 
-/* Load samples */
-async function loadSamples() {
+function updateButton() { analyzeBtn.disabled = busy || !(selectedFile || selectedSample); }
+
+/* Find the analysis server and list the samples */
+const OFFLINE_HELP = IS_LOCAL
+  ? 'The analysis server is not running. Start it from the project folder with <code>python -m uvicorn api:app --port 8080</code>'
+  : 'The analysis server is not responding. It may still be starting up.';
+
+function samplesMessage(html) { samplesRow.innerHTML = `<span class="samples-msg">${html}</span>`; }
+
+async function connect() {
+  samplesMessage('Connecting to the analysis server…');
+  const slow = setTimeout(() => samplesMessage(IS_LOCAL
+    ? 'Still connecting…'
+    : 'Waking the analysis server up. After a quiet spell this can take about a minute…'), 3000);
   try {
-    const data = await fetch(`${API}/api/samples`).then(r => r.json());
-    samplesRow.innerHTML = '';
-    data.forEach(s => {
-      const chip = document.createElement('button');
-      chip.className = 'sample-chip';
-      chip.textContent = s.label;
-      chip.dataset.file = s.file;
-      chip.dataset.class = s.class || '';
-      chip.addEventListener('click', () => selectSample(s, chip));
-      samplesRow.appendChild(chip);
-    });
-  } catch {
-    samplesRow.innerHTML = '<span style="font-size:0.75rem;color:rgba(220,234,246,0.4)">API offline — start FastAPI to enable samples</span>';
+    for (const base of apiCandidates()) {
+      try {
+        const r = await fetch(`${base}/api/samples`);
+        const samples = r.ok ? await r.json() : null;
+        if (Array.isArray(samples)) { API = base; showSamples(samples); checkModel(); return true; }
+      } catch { /* nothing at this address, try the next one */ }
+    }
+  } finally { clearTimeout(slow); }
+  samplesMessage(`${OFFLINE_HELP}<br><button class="link-btn" type="button">Try again</button>`);
+  samplesRow.querySelector('.link-btn').addEventListener('click', connect);
+  return false;
+}
+
+async function checkModel() {
+  const health = await fetch(`${API}/api/health`).then(r => r.json()).catch(() => ({}));
+  serverNotice.hidden = health.model_ready !== false;
+  if (!serverNotice.hidden) {
+    serverNotice.innerHTML = `<strong>Analysis is switched off: no trained model is installed</strong>${escapeHTML(health.model_error)}`;
   }
 }
-loadSamples();
+
+function showSamples(samples) {
+  samplesRow.innerHTML = '';
+  samples.forEach(s => {
+    const chip = document.createElement('button');
+    chip.className = 'sample-chip';
+    chip.textContent = s.label;
+    chip.dataset.class = s.class || '';
+    chip.classList.toggle('active', selectedSample?.file === s.file);
+    chip.addEventListener('click', () => selectSample(s, chip));
+    samplesRow.appendChild(chip);
+  });
+}
+
+/* Ask the server for something; turn every kind of failure into a readable message */
+async function callAPI(path, options) {
+  let r;
+  try { r = await fetch(API + path, options); }
+  catch { API = null; throw new Error('Could not reach the analysis server. Check that it is running, then try again.'); }
+  if (r.ok) return r;
+  const { detail } = await r.json().catch(() => ({}));
+  // FastAPI sends text for its own errors and a list for validation errors
+  throw new Error(Array.isArray(detail) ? detail.map(d => d.msg).join('. ')
+    : detail || `The server returned an error (${r.status}).`);
+}
+
+/* source is what was analysed: { sample } or { file } */
+function requestFor(kind, source) {
+  if (source.sample) return callAPI(`/api/${kind === 'analyze' ? 'analyze/sample' : kind}/${encodeURIComponent(source.sample.file)}`);
+  const body = new FormData();
+  body.append('file', source.file);
+  return callAPI(`/api/${kind}`, { method: 'POST', body });
+}
 
 function selectSample(s, chip) {
   document.querySelectorAll('.sample-chip').forEach(c => c.classList.remove('active'));
@@ -1269,7 +1386,8 @@ function selectSample(s, chip) {
   selectedSample = s;
   selectedFile   = null;
   fileInput.value = '';
-  analyzeBtn.disabled = false;
+  uploadText.innerHTML = UPLOAD_HINT;
+  updateButton();
 }
 
 /* Drag/drop + file input */
@@ -1288,86 +1406,89 @@ fileInput.addEventListener('change', () => {
 });
 
 function setFile(file) {
-  selectedFile = file;
-  selectedSample = null;
   document.querySelectorAll('.sample-chip').forEach(c => c.classList.remove('active'));
-  analyzeBtn.disabled = false;
-  const txt = uploadZone.querySelector('.upload-text');
-  txt.innerHTML = `<strong>${file.name}</strong><br><span>${(file.size/1e6).toFixed(1)} MB</span>`;
+  selectedSample = null;
+  const tooBig = file.size > MAX_UPLOAD_MB * 1024 * 1024;
+  selectedFile = tooBig ? null : file;
+  uploadText.innerHTML = `<strong>${escapeHTML(file.name)}</strong><br><span>${(file.size / 1e6).toFixed(1)} MB${
+    tooBig ? ` is over the ${MAX_UPLOAD_MB} MB limit. Please choose a shorter recording.` : ''}</span>`;
+  updateButton();
 }
 
 /* ANALYSE */
 analyzeBtn.addEventListener('click', async () => {
+  const source = selectedFile ? { file: selectedFile } : { sample: selectedSample };
+  busy = true;
+  updateButton();
   analyzeBtn.classList.add('loading');
-  analyzeBtn.disabled = true;
   resultPanel.classList.remove('visible');
   resultPanel.innerHTML = '';
 
   try {
-    let result;
-    if (selectedFile) {
-      const fd = new FormData();
-      fd.append('file', selectedFile);
-      result = await fetch(`${API}/api/analyze`, { method: 'POST', body: fd }).then(r => r.json());
-    } else if (selectedSample) {
-      result = await fetch(`${API}/api/analyze/sample/${selectedSample.file}`).then(r => r.json());
-    }
-    lastResult = result;
-    renderResult(result);
-  } catch(e) {
-    resultPanel.innerHTML = `<div class="refusal-card">
-      <div class="refusal-symbol">⚠</div>
-      <div class="refusal-title">Could not reach the API</div>
-      <div class="refusal-desc">Make sure the FastAPI server is running:<br>
-        <code style="font-size:0.75rem;color:var(--cream)">
-          .venv\\Scripts\\uvicorn.exe api:app --reload --port 8000
-        </code>
-      </div>
-    </div>`;
-    resultPanel.classList.add('visible');
+    if (API || await connect()) renderResult(await (await requestFor('analyze', source)).json(), source);
+    else showCard('Could not reach the analysis server', OFFLINE_HELP);
+  } catch (err) {
+    showCard('This recording could not be analysed', escapeHTML(err.message));
   } finally {
+    busy = false;
     analyzeBtn.classList.remove('loading');
-    analyzeBtn.disabled = false;
+    updateButton();
   }
 });
+
+function showCard(title, html) {
+  resultPanel.innerHTML = `
+    <div class="refusal-card" role="status">
+      <div class="refusal-symbol" aria-hidden="true">◎</div>
+      <div class="refusal-title">${title}</div>
+      <div class="refusal-desc">${html}</div>
+    </div>`;
+  resultPanel.classList.add('visible');
+}
+
+async function downloadReport(source, btn) {
+  const text = btn.querySelector('span');
+  btn.disabled = true;
+  text.textContent = 'Preparing report…';
+  try {
+    const r = await requestFor('report', source);
+    const link = document.createElement('a');
+    link.href = URL.createObjectURL(await r.blob());
+    link.download = /filename="([^"]+)"/.exec(r.headers.get('Content-Disposition'))?.[1] || 'echoassist_report.html';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10000);
+    text.textContent = 'Report downloaded';
+  } catch (err) {
+    text.textContent = err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
 
 /* ══════════════════════════════════════════════════════════════════════════
    RENDER RESULT
 ══════════════════════════════════════════════════════════════════════════ */
-function renderResult(result) {
+function renderResult(result, source) {
   if (result.error) {
-    resultPanel.innerHTML = `
-      <div class="refusal-card">
-        <div class="refusal-symbol" aria-hidden="true">◎</div>
-        <div class="refusal-title">Signal insufficient</div>
-        <div class="refusal-desc">${escapeHTML(result.error)}<br><br>
-          This is a deliberate quality gate — not an error.<br>
-          Please ensure your recording is at least 2 seconds with audible breathing.
-        </div>
-      </div>`;
-    resultPanel.classList.add('visible');
+    window._lens.show(null, null);
+    showCard('Recording declined', `${escapeHTML(result.error)}<br><br>
+      This is a deliberate quality gate, not a fault.`);
     return;
   }
 
   const cls   = result.label;
   const conf  = (result.confidence * 100).toFixed(0);
   const qual  = result.quality;
-  const probs = result.all_probs || {};
+  const probs = result.all_probs;
   const salient = result.salient;
-  const cycles  = result.cycles || [];
-  const spec    = result.spec;
-  const gradcam = result.gradcam;
+  const cycles  = result.cycles;
+  const [w0, w1] = result.window;         // the 5 s that the pictures below show
+  const span = (t0, t1) => `${+t0.toFixed(1)}–${+t1.toFixed(1)} s`;
 
-  // Push spec to lens
-  if (spec && window._lens) window._lens.setSpec(spec);
-
-  // Compute salient % for lens + overlay
-  let salientPct = null;
-  if (salient && spec) {
-    const totalSec = cycles.length > 0 ? cycles[cycles.length-1][1] : 5;
-    salientPct = { x0: salient[0] / totalSec, width: (salient[1] - salient[0]) / totalSec };
-    if (window._lens) window._lens.setSalient(salientPct);
-  }
+  // Times are measured from the start of the recording; the pictures start at w0
+  const salientPct = { x0: (salient[0] - w0) / (w1 - w0), width: (salient[1] - salient[0]) / (w1 - w0) };
+  const spectrogram = specBitmap(result.spec);
+  window._lens.show(spectrogram, salientPct);
 
   // Build probabilities HTML
   const probsHTML = ['normal','crackle','wheeze','both'].map(c => {
@@ -1384,7 +1505,7 @@ function renderResult(result) {
   }).join('');
 
   // Timeline HTML
-  const totalDur = cycles.length > 0 ? cycles[cycles.length-1][1] : 5;
+  const totalDur = cycles[cycles.length-1][1];
   const timelineHTML = cycles.map(([t0, t1, lbl]) => {
     const pct = ((t1 - t0) / totalDur * 100).toFixed(2);
     return `<div class="timeline-seg" data-class="${lbl}" style="width:${pct}%"
@@ -1399,9 +1520,8 @@ function renderResult(result) {
   let heatmapHTML = '';
   if (heatmap.length > 0) {
     const maxDelta = Math.max(...heatmap.map(([,,d]) => Math.abs(d)), 1e-9);
-    const totalHeat = heatmap[heatmap.length - 1][1];
     heatmapHTML = heatmap.map(([t0, t1, delta]) => {
-      const pct = ((t1 - t0) / totalHeat * 100).toFixed(2);
+      const pct = ((t1 - t0) / (w1 - w0) * 100).toFixed(2);   // lines up with the spectrogram
       const norm = delta / maxDelta;  // -1..1
       const intensity = Math.abs(norm);
       // Positive = warm (influential), negative = cool
@@ -1410,14 +1530,14 @@ function renderResult(result) {
         : [Math.round(111 + intensity*50), Math.round(159 + intensity*40), 216];
       const alpha = 0.15 + intensity * 0.65;
       return `<div class="heatmap-seg" style="width:${pct}%;background:rgba(${r},${g},${b},${alpha})"
-        title="${t0.toFixed(1)}s–${t1.toFixed(1)}s Δconfidence: ${(delta*100).toFixed(2)}%"></div>`;
+        title="${span(t0, t1)}: muting it ${delta >= 0 ? 'lowers' : 'raises'} the score by ${Math.abs(delta*100).toFixed(1)} points"></div>`;
     }).join('');
   }
 
   // ── Evidence region chips ──
   const evidenceChipsHTML = evidence.length > 0
     ? evidence.map(([t0, t1, d]) =>
-        `<span class="evidence-chip">⚡ ${t0.toFixed(1)}s – ${t1.toFixed(1)}s (Δ${(d*100).toFixed(1)}%)</span>`
+        `<span class="evidence-chip">${span(t0, t1)} · ${(d*100).toFixed(0)} points</span>`
       ).join('')
     : '';
 
@@ -1439,16 +1559,10 @@ function renderResult(result) {
       </table>
     </div>` : '';
 
-  // ── Report button ──
-  const reportBtnHTML = selectedSample
-    ? `<div class="report-btn-row">
-        <a class="report-btn" href="${API}/api/report/${selectedSample.file}" target="_blank" rel="noopener">
-          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
-            <path d="M3 2h7l3 3v9H3z"/><path d="M10 2v3h3"/><path d="M5 8h6M5 11h4"/>
-          </svg>
-          Download Clinical Report
-        </a>
-      </div>` : '';
+  const drop = Math.max(...heatmap.map(h => h[2]));
+  const salientNote = drop >= 0.01
+    ? `Muting this second lowers the score by ${(drop*100).toFixed(0)} points, more than any other.`
+    : 'No single second decided this result: muting any one of them barely changed the score.';
 
   resultPanel.innerHTML = `
     ${qualReason ? `
@@ -1466,13 +1580,12 @@ function renderResult(result) {
     <div class="result-meta-row">
       <div class="result-conf">
         <div class="result-conf-val">${conf}<small style="font-size:1rem">%</small></div>
-        <div class="result-conf-label">Confidence</div>
+        <div class="result-conf-label">Model score</div>
       </div>
-      <div class="quality-badge ${qual}">${qual === 'good' ? 'Good quality' : 'Poor quality'}</div>
+      <div class="quality-badge ${qual}">${qual === 'good' ? 'Good signal' : 'Interpret with care'}</div>
       <div class="disclaimer-note">Acoustic description only — not a medical diagnosis.</div>
     </div>
 
-    ${salient ? `
     <div class="salient-audio-card" id="salient-card">
       <button class="salient-play-btn" id="salient-play" aria-label="Play the most influential second">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
@@ -1482,26 +1595,25 @@ function renderResult(result) {
       <div class="salient-info">
         <div class="salient-info-title">Hear what the model heard</div>
         <div class="salient-info-desc">
-          Most influential window: <strong style="color:var(--cream)">${salient[0].toFixed(1)}s – ${salient[1].toFixed(1)}s</strong><br>
-          This segment caused the largest confidence drop when muted.
+          Most influential second: <strong style="color:var(--cream)">${span(...salient)}</strong><br>
+          ${salientNote}
         </div>
       </div>
     </div>
-    <audio id="salient-audio-el" preload="none"></audio>` : ''}
+    <audio id="salient-audio-el" src="${result.salient_audio}"></audio>
 
     <div class="result-grid">
       <div class="result-main">
-        ${spec ? `
-        <div class="spec-label">Mel Spectrogram + Grad-CAM overlay — first 5 s</div>
+        <div class="spec-label">Mel spectrogram + Grad-CAM, ${span(w0, Math.min(w1, result.duration))}${
+          cycles.length > 1 ? ' (the segment that best supports this answer)' : ''}</div>
         <div class="spec-wrap">
           <canvas id="spec-canvas" width="800" height="320"></canvas>
-          ${salientPct ? `<div class="spec-salient-overlay" id="spec-salient-overlay"
+          <div class="spec-salient-overlay" id="spec-salient-overlay"
             style="left:${(salientPct.x0*100).toFixed(2)}%;width:${(salientPct.width*100).toFixed(2)}%">
-            <span class="spec-salient-label">Salient</span>
-          </div>` : ''}
-        </div>` : ''}
+            <span class="spec-salient-label" style="${salientPct.x0 > 0.75 ? 'right:0' : 'left:0'}">Salient</span>
+          </div>
+        </div>
 
-        ${gradcam ? `
         <div class="gradcam-label">Grad-CAM activation map (standalone)</div>
         <div class="gradcam-wrap">
           <canvas id="gradcam-canvas" width="800" height="240"></canvas>
@@ -1510,33 +1622,40 @@ function renderResult(result) {
           <span>Low</span>
           <div class="gradcam-legend-bar"></div>
           <span>High activation</span>
-        </div>` : ''}
+        </div>
 
         ${heatmap.length > 0 ? `
         <div class="heatmap-wrap">
-          <div class="heatmap-label">Occlusion sensitivity timeline — influence per 0.5 s window</div>
+          <div class="heatmap-label">Occlusion sensitivity, one second at a time</div>
           <div class="heatmap-bar-wrap">${heatmapHTML}<div class="heatmap-baseline"></div></div>
-          <div class="heatmap-sub">Warmer = higher confidence drop when muted → more influential</div>
+          <div class="heatmap-sub">Warmer = the score falls more when that second is muted, so it matters more</div>
         </div>` : ''}
 
         ${evidenceChipsHTML ? `
         <div class="evidence-wrap">
-          <div class="evidence-label">Top evidence regions (occlusion)</div>
+          <div class="evidence-label">Seconds that mattered most (score lost when muted)</div>
           <div class="evidence-chips">${evidenceChipsHTML}</div>
         </div>` : ''}
 
         ${cycles.length > 0 ? `
         <div class="timeline-wrap">
-          <div class="timeline-label">Breath cycle timeline</div>
+          <div class="timeline-label">Segment timeline, 5 s each</div>
           <div class="timeline-track">${timelineHTML}</div>
         </div>
         ${cycleTableHTML}` : ''}
 
-        ${reportBtnHTML}
+        <div class="report-btn-row">
+          <button class="report-btn" id="report-btn" type="button">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5">
+              <path d="M3 2h7l3 3v9H3z"/><path d="M10 2v3h3"/><path d="M5 8h6M5 11h4"/>
+            </svg>
+            <span>Download Clinical Report</span>
+          </button>
+        </div>
       </div>
 
       <div class="result-aside">
-        <div class="prob-label">Class probabilities</div>
+        <div class="prob-label">Score by class</div>
         <div class="prob-bar-row">${probsHTML}</div>
       </div>
     </div>
@@ -1545,95 +1664,32 @@ function renderResult(result) {
   resultPanel.classList.add('visible');
   resultPanel.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-  // Draw spec canvas with gradcam overlay blended on top
-  if (spec) drawSpecCanvas(spec, document.getElementById('spec-canvas'), salientPct, totalDur, gradcam);
-  // Draw standalone gradcam canvas
-  if (gradcam) drawGradcamCanvas(gradcam, document.getElementById('gradcam-canvas'));
+  // Spectrogram with the Grad-CAM blended on top, then the Grad-CAM on its own
+  const specCtx = document.getElementById('spec-canvas').getContext('2d');
+  specCtx.imageSmoothingEnabled = false;
+  specCtx.drawImage(spectrogram, 0, 0, 800, 320);
+  specCtx.imageSmoothingEnabled = true;
+  specCtx.drawImage(camBitmap(result.gradcam, v => v < 0.05 ? 0 : 0.12 + v * 0.38), 0, 0, 800, 320);
+  document.getElementById('gradcam-canvas').getContext('2d')
+    .drawImage(camBitmap(result.gradcam, v => 0.1 + v * 0.85), 0, 0, 800, 240);
 
-  // Salient audio — works for both samples and uploads
-  if (salient) {
-    const audioEl = document.getElementById('salient-audio-el');
-    const playBtn = document.getElementById('salient-play');
-    if (audioEl && playBtn) {
-      if (selectedSample) {
-        audioEl.src = `${API}/api/salient-audio/${selectedSample.file}?t0=${salient[0]}&t1=${salient[1]}`;
-      }
-      playBtn.addEventListener('click', () => {
-        if (audioEl.paused) audioEl.play();
-        else audioEl.pause();
-      });
-      audioEl.addEventListener('ended', () => playBtn.querySelector('path').setAttribute('d', 'M5 3l14 9L5 21z'));
-      audioEl.addEventListener('play',  () => playBtn.querySelector('path').setAttribute('d', 'M6 19h4V5H6v14zm8-14v14h4V5h-4z'));
-      audioEl.addEventListener('pause', () => playBtn.querySelector('path').setAttribute('d', 'M5 3l14 9L5 21z'));
-    }
-  }
-}
+  const reportBtn = document.getElementById('report-btn');
+  reportBtn.addEventListener('click', () => downloadReport(source, reportBtn));
 
-/* ══════════════════════════════════════════════════════════════════════════
-   CANVAS RENDERERS
-══════════════════════════════════════════════════════════════════════════ */
-function drawSpecCanvas(specData, canvas, salientPct, totalDur, gradcamData) {
-  if (!canvas || !specData) return;
-  const ctx = canvas.getContext('2d');
-  const W = canvas.width, H = canvas.height;
-  const rows = specData.length, cols = specData[0].length;
-  const bw = W / cols, bh = H / rows;
-
-  // 1. Draw base spectrogram
-  specData.forEach((row, ri) => {
-    row.forEach((val, ci) => {
-      const norm = Math.max(0, Math.min(1, (val + 80) / 80));
-      const hue = 270 - norm * 180;
-      ctx.fillStyle = `hsl(${hue},70%,${15 + norm * 55}%)`;
-      ctx.fillRect(ci * bw, (rows - 1 - ri) * bh, bw + 0.5, bh + 0.5);
-    });
-  });
-
-  // 2. Overlay Grad-CAM heatmap blended on top (alpha=0.45)
-  if (gradcamData && gradcamData.length > 0) {
-    const gcRows = gradcamData.length, gcCols = gradcamData[0].length;
-    const gbw = W / gcCols, gbh = H / gcRows;
-    gradcamData.forEach((row, ri) => {
-      row.forEach((val, ci) => {
-        const v = Math.max(0, Math.min(1, val));
-        if (v < 0.05) return; // skip near-zero to keep spectrogram visible
-        let r, g, b;
-        if (v < 0.25)      { r = 0;   g = 0;                      b = Math.round((0.5 + v*2)*255); }
-        else if (v < 0.5)  { r = 0;   g = Math.round((v-0.25)*4*255); b = 255; }
-        else if (v < 0.75) { r = Math.round((v-0.5)*4*255); g = 255; b = Math.round((1-(v-0.5)*4)*255); }
-        else               { r = 255; g = Math.round((1-(v-0.75)*4)*255); b = 0; }
-        ctx.fillStyle = `rgba(${r},${g},${b},${0.12 + v * 0.38})`;
-        ctx.fillRect(ci * gbw, (gcRows - 1 - ri) * gbh, gbw + 0.5, gbh + 0.5);
-      });
-    });
-  }
-}
-
-function drawGradcamCanvas(gcData, canvas) {
-  if (!canvas || !gcData) return;
-  const ctx = canvas.getContext('2d');
-  const W = canvas.width, H = canvas.height;
-  const rows = gcData.length, cols = gcData[0].length;
-  const bw = W / cols, bh = H / rows;
-
-  gcData.forEach((row, ri) => {
-    row.forEach((val, ci) => {
-      const v = Math.max(0, Math.min(1, val));
-      // Jet-like colormap
-      let r, g, b;
-      if (v < 0.25) { r = 0; g = 0; b = 0.5 + v * 2; }
-      else if (v < 0.5) { r = 0; g = (v - 0.25) * 4; b = 1; }
-      else if (v < 0.75) { r = (v - 0.5) * 4; g = 1; b = 1 - (v - 0.5) * 4; }
-      else { r = 1; g = 1 - (v - 0.75) * 4; b = 0; }
-      ctx.fillStyle = `rgba(${Math.round(r*255)},${Math.round(g*255)},${Math.round(b*255)},${0.1 + v * 0.85})`;
-      ctx.fillRect(ci * bw, (rows - 1 - ri) * bh, bw + 0.5, bh + 0.5);
-    });
-  });
+  // The clip comes with the answer, so it works the same for samples and uploads
+  const audioEl = document.getElementById('salient-audio-el');
+  const playBtn = document.getElementById('salient-play');
+  const icon = d => playBtn.querySelector('path').setAttribute('d', d);
+  playBtn.addEventListener('click', () => audioEl.paused ? audioEl.play().catch(() => {}) : audioEl.pause());
+  audioEl.addEventListener('play',  () => icon('M6 19h4V5H6v14zm8-14v14h4V5h-4z'));
+  audioEl.addEventListener('pause', () => icon('M5 3l14 9L5 21z'));   // also fires at the end
 }
 
 function escapeHTML(s) {
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
 }
+
+connect();
 </script>
 </body>
 </html>

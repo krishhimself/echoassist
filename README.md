@@ -20,15 +20,16 @@ A spectrogram is a picture of sound — time on the horizontal axis, frequency o
 
 ## Results
 
-| Metric | Value |
-|---|---|
-| Accuracy | 49.3% |
-| Macro-average recall | 0.377 baseline, 0.400 with augmentation |
-| Test set | 1,885 breath cycles from 26 unseen patients |
-| Random baseline | 25% (4 classes) |
-| Always-predict-normal baseline | 44% accuracy, 0.25 macro-recall |
+| Metric | Baseline (`train.py`) | With augmentation (`train2.py`, used by the site) |
+|---|---|---|
+| Accuracy | 49.3% | 48.3% |
+| Macro-average recall | 0.377 | **0.408** |
+| Recall: normal | 0.611 | 0.601 |
+| Recall: crackle | 0.513 | 0.424 |
+| Recall: wheeze | 0.283 | 0.451 |
+| Recall: both | 0.103 | 0.155 |
 
-Per-class recall: normal 0.611 · crackle 0.513 · wheeze 0.283 · both 0.103
+Test set: 1,885 breath cycles from 26 unseen patients. For comparison, random guessing scores 25%, and always answering "normal" scores 44% accuracy but only 0.25 macro-recall.
 
 **Why this number is honest.** Our train/test split is patient-independent — no patient appears in both sets. Reports of 85–95% on ICBHI typically use file-level splits, which leak the same patient into both and inflate results substantially. We also report macro-recall rather than accuracy, because always predicting "normal" would score 44% accuracy while being clinically worthless.
 
@@ -57,38 +58,38 @@ source .venv/bin/activate
 Install dependencies:
 
 ```bash
-pip install librosa matplotlib numpy torch torchvision streamlit scikit-learn soundfile
-pip install -r requirements-api.txt
+pip install -r requirements.txt -r requirements-api.txt
 ```
 
-### Run the Streamlit app
+### Add the trained model
+
+Put `model2.pth` (made by `train2.py`) or `model.pth` (made by `train.py`) in the project folder, next to `predict.py`. If both are there, `model2.pth` is used.
+
+Without a trained model the site still opens, but says that analysis is switched off. It never answers from an untrained network.
+
+### Run the website
+
+```bash
+python -m uvicorn api:app --port 8080
+```
+
+Open **http://localhost:8080**. This one command runs both the website and the API. Interactive API docs are at **http://localhost:8080/docs**.
+
+To work on the page separately, run `python -m http.server 3000` inside `frontend/` as well. The page at http://localhost:3000 finds the backend on port 8080 by itself.
+
+### Run the Streamlit version
 
 ```bash
 python -m streamlit run app.py
 ```
 
-Opens at **http://localhost:8501**. This is the reference implementation — everything works here.
+Opens at **http://localhost:8501**. A simpler dashboard on the same `analyze()` function, useful as a backup.
 
-### Run the API + web frontend
+### Deploy on Render
 
-Two terminals.
-
-```bash
-# Terminal 1 — backend
-python -m uvicorn api:app --reload --port 8080
-```
-
-```bash
-# Terminal 2 — frontend
-cd frontend
-python -m http.server 3000
-```
-
-Frontend at **http://localhost:3000**. Interactive API docs at **http://localhost:8080/docs**.
-
-Start the backend first — the frontend shows "API offline" without it.
-
-**Demo login:** `demo` / `demo123`
+- Commit the trained model (about 43 MB). The server can only use what is in the repository. GitHub's website refuses files over 25 MB, so add it with `git push`.
+- `requirements.txt` installs the CPU-only build of PyTorch on purpose. The default Linux build needs more than the 512 MB of memory a free instance has, and the server is killed on the first analysis.
+- A free instance goes to sleep when nobody uses it. The first visit then takes about a minute, and the page says so.
 
 ---
 
@@ -99,7 +100,8 @@ Download the **ICBHI 2017 Respiratory Sound Database** (search Kaggle for "Respi
 ```bash
 python prep.py     # 920 wav files -> 6,857 spectrogram PNGs, ~2 min
 python train.py    # ResNet18 transfer learning -> model.pth, ~23 min on CPU
-python metrics.py  # accuracy, per-class precision/recall/F1, confusion matrix
+python train2.py   # same, with augmentation -> model2.pth (used by the site), ~2 h on CPU
+python metrics.py  # model2.pth: accuracy, per-class precision/recall/F1, confusion matrix
 python diag.py     # verifies training and inference preprocessing are identical
 ```
 
@@ -117,9 +119,8 @@ echoassist/
 ├── predict.py       analyze() — the single inference interface
 ├── diag.py          Preprocessing parity verification
 ├── metrics.py       Evaluation and confusion matrix
-├── api.py           FastAPI wrapper around analyze()
-├── auth.py          Clinician login (demo accounts)
-├── db.py            SQLite — patients and analysis history
+├── api.py           FastAPI server: website, analysis, reports
+├── report_generator.py  Downloadable HTML report
 ├── app.py           Streamlit dashboard
 ├── frontend/        Web frontend (HTML/CSS/JS)
 ├── samples/         Curated demo recordings
@@ -133,17 +134,17 @@ echoassist/
 ```
 Audio file
     ↓ load at 4000 Hz, peak normalise
-Quality gate ──── fail → "No reliable signal detected"
-    ↓ duration, clipping, SNR checks
+Quality gate ──── fail → declined, with the reason
+    ↓ duration, loudness, clipping, SNR checks
 Segmentation
-    ↓ real breath-cycle boundaries, or 5s windows
+    ↓ 5 s windows (training uses the annotated breath cycles)
 Mel spectrogram
     ↓ n_mels=64, n_fft=512, hop_length=128  →  3×64×157
 ResNet18 (transfer-learned, final layer replaced)
-    ↓ softmax
+    ↓ softmax, averaged over the windows
 Explainability
     ↓ occlusion analysis + Grad-CAM
-Result: label, score, probabilities, salient region, stability
+Result: label, model score, score per class, salient region, report
 ```
 
 ### Key parameters
@@ -170,9 +171,9 @@ These must be identical in `prep.py` and `predict.py`. A mismatch produces confi
 
 **Selection by macro-recall, not accuracy.** Accuracy is dominated by the majority class. Macro-recall weights every class equally, so it cannot be gamed by ignoring rare classes.
 
-**Augmentation, not more epochs.** Train loss reached 0.09 while test macro-recall plateaued at 0.38 — the signature of memorisation. More epochs would have deepened it. SpecAugment kept train loss at 0.69 while macro-recall improved to 0.400 and the rarest class more than doubled, from 0.103 to 0.239.
+**Augmentation, not more epochs.** Train loss reached 0.09 while test macro-recall plateaued at 0.38 — the signature of memorisation. More epochs would have deepened it. SpecAugment kept train loss at 0.52 while macro-recall improved to 0.408, with wheeze recall up from 0.283 to 0.451 and the rarest class from 0.103 to 0.155.
 
-**Refusal is a feature.** Recordings that are too short, too quiet, clipped, or too noisy are declined rather than guessed at. In a clinical context a confident wrong answer is more dangerous than no answer.
+**Refusal is a feature.** Recordings that are too short, too quiet, badly clipped, or nothing but steady noise are declined rather than guessed at. Rough but usable recordings, and answers with a low model score, are shown with a warning. In a clinical context a confident wrong answer is more dangerous than no answer.
 
 ---
 
@@ -189,7 +190,6 @@ These must be identical in `prep.py` and `predict.py`. A mismatch produces confi
 - Rare classes are weak. `both` is 7% of the data and requires detecting two phenomena simultaneously.
 - Softmax output is **not calibrated probability**. Neural networks are systematically overconfident, which is why the interface labels it a model score rather than a confidence.
 - Trained on ICBHI only — performance on other stethoscopes, populations, or recording conditions is unverified.
-- Demo authentication uses fixed accounts. The authorisation model is correct — every query is scoped by clinician — but production would need real identity management.
 - **Not a medical device.** No clinical validation. Research and demonstration only.
 
 ---

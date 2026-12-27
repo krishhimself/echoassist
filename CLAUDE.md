@@ -72,7 +72,12 @@ def analyze(audio_file) -> dict with keys:
     quality      "good" | "poor"
     cycles       list of (start_sec, end_sec, label)
     salient      (start_sec, end_sec) most influential region
-    spec         the spectrogram array
+    spec         the spectrogram array (of window)
+    window       (start_sec, end_sec) of the 5 s shown in spec and gradcam
+    also: quality_reason, duration, gradcam, heatmap_timeline,
+    evidence_regions, salient_clip
+All times are seconds from the start of the recording.
+A refusal returns only: error, quality="rejected", quality_reason.
 Other files import ONLY this function. Do not change these key names —
 app.py is built against them in parallel.
 
@@ -84,14 +89,23 @@ A plain loop. No Grad-CAM library needed.
 ## Graceful refusal
 Before predicting, reject with a clear message if:
 - duration < 2 seconds
-- mean absolute amplitude < 0.005 (silence)
-- top confidence < 0.5  -> "signal quality too low, re-record"
+- duration > 10 minutes
+- silence, or RMS below 0.008
+- clipping above 10%, or signal less than 3 dB above the noise
+  (limits measured on real ICBHI recordings, see predict.py)
+Top confidence < 0.5 is shown with a warning, not refused.
 Never crash. Never guess on unusable audio.
+Never fall back to an untrained model: raise ModelNotReady.
+
+## Memory: the live server has 512 MB
+- Keep the CPU-only PyTorch index in requirements.txt.
+- Run every analysis on the single worker thread in predict.py.
+- Decode audio in blocks (_read_audio), never a whole file at once.
 
 ## Working style
 - Work ONE file at a time. Do not scaffold the whole project at once.
 - After writing a script, RUN it and show me the real output.
 - Test on 10 files before processing all 920.
 - Never invent the dataset format — print a real file and check.
-- git commit after each file works. Never commit data/, spectrograms/,
-  or *.pth (already in .gitignore).
+- git commit after each file works. Never commit data/ or spectrograms/.
+  The trained model2.pth is the one exception: the live site needs it.

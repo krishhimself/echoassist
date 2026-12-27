@@ -1,106 +1,44 @@
-import os
+import gc
+import re
 import time
 import base64
 import io
+from html import escape
 from pathlib import Path
 import numpy as np
 import librosa
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+from matplotlib.figure import Figure
 from datetime import datetime
 
 # Import constants from predict.py
-from predict import SR, N_MELS, N_FFT, HOP_LENGTH, CLASSES
+from predict import BASE_DIR, SR, N_MELS, HOP_LENGTH
 
-def analyze_spectral_properties(spec: np.ndarray, salient: tuple) -> dict:
-    """Analyze the spectral properties of the salient region to generate a clinical description.
-    
-    spec: 2D numpy array of mel spectrogram (db scaled, ref=max, range roughly -80 to 0)
-    salient: (t0, t1) seconds of the salient region
+LUNG_MIN_HZ = 100   # below this is mostly heart sound and handling noise
+
+
+def rolloff_frequency(spec: np.ndarray, salient: tuple) -> float:
+    """Frequency (Hz) below which 90% of a time range's energy lies, counting only lung-sound bands.
+
+    spec: mel spectrogram in dB. salient: (t0, t1) seconds from the start of spec.
+    Deliberately does not name a sound type. That is the model's job.
     """
-    try:
-        t0, t1 = salient
-        # Convert times to frame indices
-        f0 = int((t0 * SR) / HOP_LENGTH)
-        f1 = int((t1 * SR) / HOP_LENGTH)
-        
-        # Clamp frame indices to spectrogram boundaries
-        n_frames = spec.shape[1]
-        f0 = max(0, min(f0, n_frames - 1))
-        f1 = max(0, min(f1, n_frames))
-        if f1 <= f0:
-            f1 = min(f0 + 1, n_frames)
-            
-        salient_spec_db = spec[:, f0:f1]
-        
-        # Convert dB back to power for linear analysis
-        salient_power = librosa.db_to_power(salient_spec_db)
-        
-        # Find frequency bin with peak energy
-        mean_freq_profile = np.mean(salient_power, axis=1)
-        peak_bin = int(np.argmax(mean_freq_profile))
-        peak_freq_hz = float(librosa.mel_to_hz(peak_bin))
-        
-        # Estimate spectral bandwidth / frequency spread (entropy of the power distribution)
-        normalized_freq_profile = mean_freq_profile / (np.sum(mean_freq_profile) + 1e-9)
-        spectral_entropy = -np.sum(normalized_freq_profile * np.log2(normalized_freq_profile + 1e-9))
-        
-        # Estimate temporal variance (transient vs sustained energy)
-        frame_energies = np.sum(salient_power, axis=0)
-        temporal_std = np.std(frame_energies)
-        temporal_mean = np.mean(frame_energies) + 1e-9
-        temporal_cv = temporal_std / temporal_mean # Coefficient of variation
-        
-        # Map findings to clinical description tags
-        is_broadband = spectral_entropy > 4.2
-        is_transient = temporal_cv > 0.4
-        
-        description = ""
-        if is_broadband and is_transient:
-            description = (
-                f"short broadband energy bursts peaking around {peak_freq_hz:.0f} Hz. "
-                "This spectral signature exhibits high transient fluctuation and wide frequency spread, "
-                "consistent with discontinuous clicking sounds (such as crackles)."
-            )
-        elif not is_broadband and not is_transient:
-            description = (
-                f"sustained narrowband energy concentrated around {peak_freq_hz:.0f} Hz. "
-                "This spectral signature exhibits continuous tonal/musical properties with low temporal variance, "
-                "consistent with continuous musical sound (such as wheezes)."
-            )
-        elif is_broadband:
-            description = (
-                f"broadband sound spread across a wide frequency range (peaking at {peak_freq_hz:.0f} Hz). "
-                "The energy is distributed across multiple frequency bands, indicating a mixed or noisy sound profile."
-            )
-        else:
-            description = (
-                f"narrowband energy peaks at {peak_freq_hz:.0f} Hz. "
-                "The concentration of energy in this frequency band suggests a localized, tonal sound profile."
-            )
-            
-        return {
-            "peak_freq_hz": peak_freq_hz,
-            "spectral_entropy": spectral_entropy,
-            "temporal_cv": temporal_cv,
-            "description": description
-        }
-    except Exception as e:
-        return {
-            "peak_freq_hz": 0.0,
-            "spectral_entropy": 0.0,
-            "temporal_cv": 0.0,
-            "description": f"energy characteristics peaking around the salient frequencies. (Analysis error: {e})"
-        }
+    band_hz = librosa.mel_frequencies(n_mels=N_MELS + 2, fmin=0, fmax=SR / 2)[1:-1]
+    lung    = band_hz >= LUNG_MIN_HZ
+    f0 = int(salient[0] * SR / HOP_LENGTH)
+    f1 = max(f0 + 1, int(salient[1] * SR / HOP_LENGTH))
+    energy = np.cumsum(librosa.db_to_power(spec[lung, f0:f1]).sum(axis=1))
+    return float(band_hz[lung][np.searchsorted(energy, 0.9 * energy[-1])])
 
-def generate_report_spectrogram_image(spec: np.ndarray, salient: tuple, heatmap_timeline: list = None) -> str:
+
+def generate_report_spectrogram_image(spec: np.ndarray, salient: tuple, heatmap_timeline: list = None,
+                                      window: tuple = (0.0, 5.0)) -> str:
     """Renders the spectrogram with heatmap overlay and returns it as a base64 encoded PNG string."""
-    duration = 5.0
-    fig, ax = plt.subplots(figsize=(8, 2.5), dpi=150)
+    # A plain Figure, because pyplot is not safe when several web requests draw at once
+    fig = Figure(figsize=(8, 2.5), dpi=150)
+    ax  = fig.subplots()
     ax.imshow(np.flipud(spec), aspect="auto", origin="upper", cmap="magma",
-              extent=[0, duration, 0, N_MELS])
-    ax.set_xlabel("Time (seconds)")
+              extent=[*window, 0, N_MELS])
+    ax.set_xlabel("Time in the recording (seconds)")
     ax.set_ylabel("Mel Frequency Bin")
     ax.set_title("Mel Spectrogram with Acoustic Evidence Overlay")
     
@@ -121,26 +59,27 @@ def generate_report_spectrogram_image(spec: np.ndarray, salient: tuple, heatmap_
     
     buf = io.BytesIO()
     fig.savefig(buf, format="png", bbox_inches="tight")
-    plt.close(fig)
+    fig.clear()
+    gc.collect(1)   # a figure refers to itself, so Python would keep dozens in memory otherwise
     buf.seek(0)
     
     return base64.b64encode(buf.read()).decode("utf-8")
 
-def generate_report(result: dict, audio_path: str) -> str:
-    """Generate a clean clinical summary report in HTML format.
-    Returns the file path to the generated HTML report.
-    """
+def build_report_html(result: dict, audio_name: str) -> str:
+    """Return the summary report for one analysis as a self-contained HTML page."""
     timestamp_str = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
-    filename = Path(audio_path).name
-    
-    # Calculate spectral properties of the salient region
-    spectral_analysis = analyze_spectral_properties(result["spec"], result["salient"])
+    filename = escape(Path(audio_name).name)
+
+    # spec starts at the explained window, not at 0 s
+    w0 = result["window"][0]
+    rolloff_hz = rolloff_frequency(result["spec"], (result["salient"][0] - w0, result["salient"][1] - w0))
     
     # Generate spectrogram image
     img_b64 = generate_report_spectrogram_image(
         result["spec"], 
         result["salient"], 
-        result.get("heatmap_timeline")
+        result.get("heatmap_timeline"),
+        result["window"],
     )
     
     # Format probabilities
@@ -152,9 +91,9 @@ def generate_report(result: dict, audio_path: str) -> str:
             <td style="padding: 8px; border-bottom: 1px solid #ddd;"><strong>{cls_name.capitalize()}</strong></td>
             <td style="padding: 8px; border-bottom: 1px solid #ddd; text-align: right;">
                 <span style="display:inline-block; width:100px; background:#eee; border-radius:4px; height:12px; margin-right:8px; text-align:left;">
-                    <span style="display:inline-block; width:{prob_val*100}%; background:{badge_color}; height:100%; border-radius:4px;"></span>
+                    <span style="display:block; width:{prob_val*100}%; background:{badge_color}; height:100%; border-radius:4px;"></span>
                 </span>
-                <span style="font-weight: bold; color: {badge_color};">{prob_val:.1%}</span>
+                <span style="display:inline-block; width:52px; font-weight: bold; color: {badge_color};">{prob_val:.1%}</span>
             </td>
         </tr>
         """
@@ -165,7 +104,7 @@ def generate_report(result: dict, audio_path: str) -> str:
         for i, (t0, t1, label) in enumerate(result["cycles"]):
             cycles_html += f"""
             <tr>
-                <td style="padding: 6px; border-bottom: 1px solid #eee; text-align: center;">Cycle {i+1}</td>
+                <td style="padding: 6px; border-bottom: 1px solid #eee; text-align: center;">{i+1}</td>
                 <td style="padding: 6px; border-bottom: 1px solid #eee; text-align: center;">{t0:.2f}s - {t1:.2f}s</td>
                 <td style="padding: 6px; border-bottom: 1px solid #eee; text-align: center; font-weight: bold;">{label.upper()}</td>
             </tr>
@@ -174,13 +113,16 @@ def generate_report(result: dict, audio_path: str) -> str:
     # Formulate reasoning paragraph
     salient_t0, salient_t1 = result["salient"]
     peak_drop = max([drop for _, _, drop in result.get("heatmap_timeline", [])] + [0.0])
-    reasoning_text = (
-        f"The model's classification is primarily driven by the audio segment at "
-        f"<strong>{salient_t0:.2f}s - {salient_t1:.2f}s</strong>, where temporarily muting this signal "
-        f"caused the prediction confidence to drop by <strong>{peak_drop:.1%}</strong>. This salient region shows "
-        f"<strong>{spectral_analysis['description']}</strong>"
-    )
-    
+    segment = f"<strong>{salient_t0:.1f} s to {salient_t1:.1f} s</strong>"
+    if peak_drop >= 0.01:
+        reasoning_text = (f"The classification relies most on {segment}. Muting that second lowered "
+                          f"the model score by <strong>{peak_drop * 100:.1f} points</strong>.")
+    else:
+        reasoning_text = ("No single second decided this result: muting any one of them barely changed "
+                          f"the model score. The most influential one was {segment}.")
+    reasoning_text += (f" Within the lung-sound range ({LUNG_MIN_HZ} to {SR // 2} Hz), 90% of that second's "
+                       f"energy is below about <strong>{round(rolloff_hz, -1):.0f} Hz</strong>.")
+
     # Quality status HTML
     quality_color = "#4CAF50" if result["quality"] == "good" else "#FFC107"
     
@@ -267,7 +209,7 @@ def generate_report(result: dict, audio_path: str) -> str:
     <table class="meta-table">
         <tr>
             <td style="width: 50%;"><strong>Source File:</strong> {filename}</td>
-            <td style="width: 50%; text-align: right;"><strong>Analysis Version:</strong> 2.0 (ResNet18)</td>
+            <td style="width: 50%; text-align: right;"><strong>Model:</strong> ResNet18, 4 classes</td>
         </tr>
     </table>
     
@@ -278,7 +220,7 @@ def generate_report(result: dict, audio_path: str) -> str:
             <div class="result-badge">{result['label']}</div>
         </div>
         <div style="text-align: right;">
-            <div style="font-size: 12px; color: #666; margin-bottom: 4px;">Overall Confidence</div>
+            <div style="font-size: 12px; color: #666; margin-bottom: 4px;">Model Score</div>
             <div style="font-size: 24px; font-weight: bold; color: #243B53;">{result['confidence']:.1%}</div>
         </div>
     </div>
@@ -289,7 +231,7 @@ def generate_report(result: dict, audio_path: str) -> str:
                 <thead>
                     <tr style="background: #f5f7fa;">
                         <th style="padding: 8px; text-align: left; border-bottom: 2px solid #ddd;">Acoustic Class</th>
-                        <th style="padding: 8px; text-align: right; border-bottom: 2px solid #ddd;">Probability</th>
+                        <th style="padding: 8px; text-align: right; border-bottom: 2px solid #ddd;">Score</th>
                     </tr>
                 </thead>
                 <tbody>
@@ -304,7 +246,7 @@ def generate_report(result: dict, audio_path: str) -> str:
                 <strong style="text-transform: uppercase; color: {quality_color};">{result['quality']}</strong>
             </div>
             <div style="font-size: 13px; color: #555;">
-                {result.get('quality_reason', 'Passed all standard signal quality gates.')}
+                {escape(result.get('quality_reason', ''))}
             </div>
         </div>
     </div>
@@ -318,15 +260,15 @@ def generate_report(result: dict, audio_path: str) -> str:
     <div style="text-align: center; margin-bottom: 25px;">
         <img src="data:image/png;base64,{img_b64}" alt="Mel Spectrogram Evidence Heatmap" style="max-width: 100%; border-radius: 6px; border: 1px solid #ddd;" />
         <div style="font-size: 11px; color: #666; margin-top: 6px;">
-            Red shaded areas mark segments that significantly drove classification confidence.
+            Red marks the seconds that influenced the result most. Dashed lines mark the strongest one.
         </div>
     </div>
     
-    {f'<div class="section-title">Segment Timeline (Breath Cycles)</div>' if cycles_html else ''}
+    {f'<div class="section-title">Segment Timeline</div>' if cycles_html else ''}
     {f'''<table style="width: 100%; border-collapse: collapse; font-size: 13px; margin-bottom: 20px;">
         <thead>
             <tr style="background: #f5f7fa; border-bottom: 2px solid #ddd;">
-                <th style="padding: 6px;">Breath Segment</th>
+                <th style="padding: 6px;">Segment</th>
                 <th style="padding: 6px;">Time Interval</th>
                 <th style="padding: 6px;">Classified Feature</th>
             </tr>
@@ -347,12 +289,14 @@ def generate_report(result: dict, audio_path: str) -> str:
 </body>
 </html>
 """
-    # Save the report as an HTML file in the project reports directory
-    reports_dir = Path("reports")
+    return html_content
+
+
+def generate_report(result: dict, audio_name: str) -> str:
+    """Save the report in reports/ and return its path (used by app.py)."""
+    reports_dir = BASE_DIR / "reports"
     reports_dir.mkdir(exist_ok=True)
-    report_path = reports_dir / f"echoassist_clinical_report_{filename.replace('.wav', '')}_{int(time.time())}.html"
-    
-    with open(report_path, "w", encoding="utf-8") as f:
-        f.write(html_content)
-        
-    return str(report_path.absolute())
+    slug = re.sub(r"[^A-Za-z0-9_-]+", "_", Path(audio_name).stem).strip("_") or "recording"
+    report_path = reports_dir / f"echoassist_report_{slug}_{int(time.time())}.html"
+    report_path.write_text(build_report_html(result, audio_name), encoding="utf-8")
+    return str(report_path)

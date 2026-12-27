@@ -1,3 +1,6 @@
+# CPU-only PyTorch. The default Linux build includes GPU code and uses too much
+# memory for a 512 MB server such as Render's free tier.
+--extra-index-url https://download.pytorch.org/whl/cpu
 torch
 torchvision
 librosa
@@ -6,4 +9,5 @@ matplotlib
 scikit-learn
 streamlit
 soundfile
+soxr
 pillow
