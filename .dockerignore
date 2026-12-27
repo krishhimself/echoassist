@@ -10,10 +10,12 @@ metrics_out/
 *.pyo
 train.py
 train2.py
+train3.py
 prep.py
 app.py
 diag.py
 metrics.py
+confusion_matrix.png
 CLAUDE.md
 README.md
 render.yaml

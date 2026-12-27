@@ -13,7 +13,7 @@ COPY requirements.txt requirements-api.txt ./
 RUN pip install --no-cache-dir -r requirements.txt -r requirements-api.txt
 
 # Copy application code
-COPY api.py predict.py report_generator.py model*.pth ./
+COPY api.py predict.py measure.py report_generator.py model*.pth ./
 COPY samples/ ./samples/
 COPY frontend/ ./frontend/
 

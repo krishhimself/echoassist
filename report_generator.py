@@ -120,6 +120,9 @@ def build_report_html(result: dict, audio_name: str) -> str:
     else:
         reasoning_text = ("No single second decided this result: muting any one of them barely changed "
                           f"the model score. The most influential one was {segment}.")
+    tone = result["tone"]
+    reasoning_text += (f" The longest steady tone in this segment lasts <strong>{tone['seconds']:.2f} s</strong> "
+                       f"({tone['pitch']}). Without a wheeze it is usually under {tone['usual_without_wheeze']:.2f} s.")
     reasoning_text += (f" Within the lung-sound range ({LUNG_MIN_HZ} to {SR // 2} Hz), 90% of that second's "
                        f"energy is below about <strong>{round(rolloff_hz, -1):.0f} Hz</strong>.")
 
@@ -209,7 +212,7 @@ def build_report_html(result: dict, audio_name: str) -> str:
     <table class="meta-table">
         <tr>
             <td style="width: 50%;"><strong>Source File:</strong> {filename}</td>
-            <td style="width: 50%; text-align: right;"><strong>Model:</strong> ResNet18, 4 classes</td>
+            <td style="width: 50%; text-align: right;"><strong>Model:</strong> ResNet18 + sound measurements, 4 classes</td>
         </tr>
     </table>
     

@@ -5,6 +5,7 @@ torch
 torchvision
 librosa
 numpy
+scipy
 matplotlib
 scikit-learn
 streamlit

@@ -489,6 +489,9 @@ section, #result-panel { scroll-margin-top: 5.5rem; }
 #salient-audio-el { display: none; }
 
 /* Probabilities */
+.fact-label { margin-top: 2rem; }
+.fact { font-size: 0.75rem; line-height: 1.6; color: rgba(220,234,246,0.7); }
+.fact strong { color: var(--white); font-weight: 500; }
 .prob-label {
   font-size: 0.65rem; letter-spacing: 0.15em; text-transform: uppercase;
   color: rgba(220,234,246,0.4); margin-bottom: 1rem;
@@ -791,7 +794,7 @@ footer {
         </div>
         <div class="orbit-card-num">03</div>
         <div class="orbit-card-title">Analyze</div>
-        <div class="orbit-card-desc">Mel-spectrogram converts sound to a 64×157 image. ResNet18 classifies: normal, crackle, wheeze, or both.</div>
+        <div class="orbit-card-desc">Mel-spectrogram converts sound to a 64×157 image. A ResNet18 and direct sound measurements classify it: normal, crackle, wheeze, or both.</div>
       </div>
 
       <div class="orbit-card" data-idx="3" id="oc3">
@@ -1482,6 +1485,7 @@ function renderResult(result, source) {
   const probs = result.all_probs;
   const salient = result.salient;
   const cycles  = result.cycles;
+  const tone    = result.tone;            // a wheeze is a steady tone
   const [w0, w1] = result.window;         // the 5 s that the pictures below show
   const span = (t0, t1) => `${+t0.toFixed(1)}–${+t1.toFixed(1)} s`;
 
@@ -1614,7 +1618,7 @@ function renderResult(result, source) {
           </div>
         </div>
 
-        <div class="gradcam-label">Grad-CAM activation map (standalone)</div>
+        <div class="gradcam-label">Grad-CAM: where the picture network looked</div>
         <div class="gradcam-wrap">
           <canvas id="gradcam-canvas" width="800" height="240"></canvas>
         </div>
@@ -1657,6 +1661,9 @@ function renderResult(result, source) {
       <div class="result-aside">
         <div class="prob-label">Score by class</div>
         <div class="prob-bar-row">${probsHTML}</div>
+        <div class="prob-label fact-label">Measured in this segment</div>
+        <p class="fact">Longest steady tone: <strong>${tone.seconds.toFixed(2)} s</strong> (${tone.pitch.replace('-', '–')}).
+          Without a wheeze it is usually under ${tone.usual_without_wheeze.toFixed(2)} s.</p>
       </div>
     </div>
   `;

@@ -1,5 +1,10 @@
 """
-predict.py  —  inference on a single audio file (4-class ResNet18 + occlusion + Grad-CAM)
+predict.py  —  inference on a single audio file
+
+Two experts listen to every 5-second piece, and their evidence is added up:
+  * the picture network: a ResNet18 looking at the mel spectrogram
+  * the measurement network: a tiny network on the numbers from measure.py
+
 Public API (imported by api.py and app.py):
     analyze(audio_file)  -> dict   full pipeline, CLAUDE.md contract
     ModelNotReady        -> raised when there is no trained model to use
@@ -20,20 +25,20 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
 import librosa
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
+from matplotlib import colormaps
 import soundfile as sf
 import soxr
 import torch
 import torch.nn as nn
 torch.set_num_threads(1)
-from torchvision import models, transforms
+from torchvision import models
 from PIL import Image
+
+from measure import longest_tone, measure
 
 log = logging.getLogger("echoassist")
 
-# ── constants (must match prep.py exactly) ───────────────────────────────────
+# ── constants (train3.py imports these, so training and the website always agree) ─
 SR            = 4000
 CYCLE_SECS    = 5.0
 CYCLE_SAMPLES = int(SR * CYCLE_SECS)   # 20 000
@@ -45,12 +50,17 @@ CLASSES       = ["both", "crackle", "normal", "wheeze"]
 MIN_DURATION  = 2.0
 MAX_DURATION  = 600.0   # 10 minutes. Longer would keep everyone else waiting
 SILENCE_THR   = 0.005
-CONF_LOW      = 0.50    # below this the answer is still shown, but flagged as uncertain
+CONF_LOW      = 0.50    # below this the answer is still shown, but flagged as uncertain. In cross-validation
+                        # answers above it were right 56% of the time, answers below it 38%
+UNUSUAL_WARN  = 0.08    # share of the 90 measurements outside the range seen in training. More than this gets a
+                        # warning. That happens to 2% of new patients on known stethoscopes, but to 65% of
+                        # recordings from a stethoscope and age group that were left out of training
+TONE_USUAL    = 0.11    # seconds: 3 of 4 pieces without a wheeze have no steady tone longer than this
 
 # Signal quality limits. REFUSE = nothing breath-like to analyse.
 # WARN = a real but rough recording: analyse it and say so.
-# Measured on 49 genuine ICBHI recordings (14 patients): SNR never below 5.8 dB,
-# clipping never above 4.7%. Steady noise and mains hum measure under 1 dB.
+# On all 920 ICBHI recordings these limits refuse 28 (3.0%): 22 too quiet, 5 with only
+# steady noise, 1 badly distorted. Pure noise and mains hum measure under 1 dB.
 RMS_MIN_THR   = 0.008   # RMS below this = too quiet
 SNR_REFUSE_DB = 3.0
 SNR_WARN_DB   = 6.0
@@ -59,17 +69,9 @@ CLIP_WARN     = 0.01
 
 # Absolute paths, so the app works no matter which folder it is started from.
 BASE_DIR    = Path(__file__).resolve().parent
-MODEL_FILES = [BASE_DIR / "model2.pth", BASE_DIR / "model.pth"]   # train2.py, then train.py
+MODEL_FILE  = BASE_DIR / "model3.pth"   # made by train3.py
 
-_MAGMA = plt.cm.magma  # colormap used by prep.py imsave
-
-_TRANSFORM = transforms.Compose([
-    transforms.ToTensor(),
-    transforms.Normalize(mean=[0.485, 0.456, 0.406],
-                         std=[0.229, 0.224, 0.225]),
-])
-
-_model      = None
+_model      = None   # (picture network, measurement network), once loaded
 _model_lock = threading.Lock()
 
 # Every analysis runs on this one thread. They must not overlap (Grad-CAM hooks the shared
@@ -83,7 +85,7 @@ class ModelNotReady(RuntimeError):
 
 
 # ── model loading ─────────────────────────────────────────────────────────────
-def _load_model() -> nn.Module:
+def _load() -> tuple[nn.Module, dict]:
     global _model
     if _model is None:
         with _model_lock:   # visitors arriving together must not each load their own copy
@@ -92,28 +94,35 @@ def _load_model() -> nn.Module:
     return _model
 
 
-def _read_model() -> nn.Module:
-    path = next((p for p in MODEL_FILES if p.exists()), None)
-    if path is None:
-        raise ModelNotReady("No trained model found. Put model2.pth or model.pth next to "
-                            "predict.py, or run train2.py to create one.")
+def _load_model() -> nn.Module:
+    """The picture network."""
+    return _load()[0]
 
-    try:
-        state     = torch.load(path, map_location="cpu", weights_only=True)
+
+def _read_model() -> tuple[nn.Module, dict]:
+    path = MODEL_FILE
+    if not path.exists():
+        raise ModelNotReady(f"No trained model found. Put {path.name} next to predict.py, "
+                            "or run train3.py to create it.")
+
+    try:   # the picture network is stored in half precision to keep the file small
+        saved     = torch.load(path, map_location="cpu", weights_only=True)
+        state     = {k: v.float() if v.is_floating_point() else v for k, v in saved["picture"].items()}
+        tiny      = {k: v.numpy() for k, v in saved["measurements"].items()}
         n_batches = int(state["bn1.num_batches_tracked"])
         n_out     = state["fc.weight"].shape[0]
     except Exception as exc:
-        raise ModelNotReady(f"{path.name} could not be read. It may be damaged or incomplete, "
-                            "so copy it again from the computer it was trained on.") from exc
+        raise ModelNotReady(f"{path.name} could not be read. It may be damaged, incomplete or from an "
+                            "older version, so download it again.") from exc
 
     # Batch-norm layers count the batches they were trained on. Zero means the file
     # holds random starting weights, whose predictions are meaningless.
     if n_batches == 0:
         raise ModelNotReady(f"{path.name} has never been trained (random weights). "
-                            "Replace it with the file produced by train.py or train2.py.")
+                            "Replace it with the file produced by train3.py.")
     if n_out != len(CLASSES):
-        raise ModelNotReady(f"{path.name} has {n_out} outputs, but train.py and train2.py "
-                            f"produce {len(CLASSES)} ({', '.join(CLASSES)}).")
+        raise ModelNotReady(f"{path.name} has {n_out} outputs, but train3.py produces "
+                            f"{len(CLASSES)} ({', '.join(CLASSES)}).")
 
     with torch.device("meta"):   # layout only, so no second 45 MB copy is created and discarded
         m = models.resnet18(weights=None)
@@ -122,7 +131,7 @@ def _read_model() -> nn.Module:
     m.eval()
     m.requires_grad_(False)   # Grad-CAM needs gradients of the picture, not 11 million weights
     log.info("Loaded trained model %s", path.name)
-    return m
+    return m, tiny
 
 
 # ── audio helpers ─────────────────────────────────────────────────────────────
@@ -153,24 +162,70 @@ def _pad_or_trim(audio: np.ndarray, target: int) -> np.ndarray:
     return np.concatenate([audio, np.zeros(target - len(audio), dtype=audio.dtype)])
 
 
+# ── what the model sees ───────────────────────────────────────────────────────
+_MEL    = torch.tensor(librosa.filters.mel(sr=SR, n_fft=N_FFT, n_mels=N_MELS))
+_WINDOW = torch.hann_window(N_FFT)
+_MAGMA  = torch.tensor((colormaps["magma"](np.arange(256))[:, :3] * 255).astype(np.uint8) / 255, dtype=torch.float32)
+_MEAN   = torch.tensor([0.485, 0.456, 0.406]).view(1, 3, 1, 1)
+_STD    = torch.tensor([0.229, 0.224, 0.225]).view(1, 3, 1, 1)
+
+
+def pictures(audio: torch.Tensor) -> torch.Tensor:
+    """(n, 20000) samples -> (n, 3, 64, 157) mel spectrogram pictures, row 0 = highest frequency.
+
+    The one place where sound becomes a picture. train3.py calls this same function, so what the
+    model learned from and what the website shows it can never differ.
+    """
+    power = torch.stft(audio, N_FFT, HOP_LENGTH, window=_WINDOW, center=True, pad_mode="constant",
+                       return_complex=True).abs() ** 2
+    db   = 10 * torch.log10((_MEL @ power).clamp_min(1e-10))
+    db   = torch.maximum(db, db.amax((1, 2), keepdim=True) - 80).flip(1)
+    low  = db.amin((1, 2), keepdim=True)
+    grey = (db - low) / (db.amax((1, 2), keepdim=True) - low).clamp_min(1e-9)
+    return (_MAGMA[(grey * 256).long().clamp(0, 255)].permute(0, 3, 1, 2) - _MEAN) / _STD
+
+
 def _audio_to_tensor(y: np.ndarray) -> torch.Tensor:
-    mel    = librosa.feature.melspectrogram(y=y, sr=SR, n_mels=N_MELS,
-                                             n_fft=N_FFT, hop_length=HOP_LENGTH)
-    mel_db = librosa.power_to_db(mel, ref=np.max)
-    img    = np.flipud(mel_db)
-
-    lo, hi  = img.min(), img.max()
-    img_01  = (img - lo) / (hi - lo) if hi > lo else np.zeros_like(img)
-
-    rgba = _MAGMA(img_01)
-    rgb  = (rgba[:, :, :3] * 255).astype(np.uint8)
-    return _TRANSFORM(Image.fromarray(rgb)).unsqueeze(0)
+    return pictures(torch.from_numpy(np.asarray(y, dtype=np.float32))[None])
 
 
 def _infer(tensor: torch.Tensor) -> np.ndarray:
-    """Probability of each class, in CLASSES order. Softmax, matching how the model was trained."""
+    """The picture network's opinion: probability of each class, in CLASSES order."""
     with torch.no_grad():
         return torch.softmax(_load_model()(tensor), dim=1)[0].numpy()
+
+
+# ── the two experts ───────────────────────────────────────────────────────────
+def _measurement_evidence(numbers: np.ndarray, tiny: dict) -> np.ndarray:
+    """(crackle, wheeze) evidence from measure(). Above 0 speaks for the sound, below 0 against it."""
+    x = (np.clip(numbers, tiny["low"], tiny["high"]) - tiny["mean"]) / tiny["std"]
+    hidden = np.maximum(np.einsum("m,nhm->nh", x, tiny["w1"]) + tiny["b1"], 0)     # n small networks, averaged
+    return (np.einsum("nh,noh->no", hidden, tiny["w2"]) + tiny["b2"]).mean(axis=0)
+
+
+def _picture_evidence(y: np.ndarray) -> np.ndarray:
+    """(crackle, wheeze) evidence from the picture network."""
+    p     = _infer(_audio_to_tensor(_pad_or_trim(y, CYCLE_SAMPLES)))
+    sound = np.clip([p[0] + p[1], p[0] + p[3]], 1e-4, 1 - 1e-4)
+    return np.log(sound / (1 - sound))
+
+
+def listen(y: np.ndarray, numbers: np.ndarray | None = None, without: int | None = None) -> np.ndarray:
+    """Probability of each class, in CLASSES order, for up to 5 seconds of audio.
+
+    numbers    measure(y), if it is already known
+    without=k  leaves out second k, which shows how much the answer depends on that second
+    """
+    if without is not None:
+        a, b    = without * SR, (without + 1) * SR
+        numbers = measure(np.concatenate([y[:a], y[b:]]))                 # cut out, so silence is not measured as a jump
+        y       = np.concatenate([y[:a], np.zeros_like(y[a:b]), y[b:]])   # a dark column in the picture
+    elif numbers is None:
+        numbers = measure(y)
+    tiny = _load()[1]
+    evidence = _measurement_evidence(numbers, tiny) + tiny["picture_share"] * _picture_evidence(y) + tiny["limits"]
+    crackle, wheeze = 1 / (1 + np.exp(-evidence))
+    return np.array([crackle * wheeze, crackle * (1 - wheeze), (1 - crackle) * (1 - wheeze), (1 - crackle) * wheeze])
 
 
 # ── Grad-CAM Heatmap Generator ────────────────────────────────────────────────
@@ -226,8 +281,7 @@ def generate_gradcam(y: np.ndarray, target_label: str | None = None) -> np.ndarr
 
 # ── public: single-cycle prediction ──────────────────────────────────────────
 def predict_cycle(y: np.ndarray) -> tuple:
-    cycle = _pad_or_trim(y, CYCLE_SAMPLES)
-    probs = _infer(_audio_to_tensor(cycle))
+    probs = listen(y[:CYCLE_SAMPLES])
     idx   = int(np.argmax(probs))
     return CLASSES[idx], float(probs[idx]), {c: float(p) for c, p in zip(CLASSES, probs)}
 
@@ -314,11 +368,12 @@ def _analyze(audio_file) -> dict:
     y = y / peak
 
     # ── classify every 5 s window, then average ──────────────────────────
-    starts = _window_starts(len(y))
-    probs  = np.array([_infer(_audio_to_tensor(_pad_or_trim(y[s : s + CYCLE_SAMPLES], CYCLE_SAMPLES)))
-                       for s in starts])
-    cycles = [(s / SR, min(s / SR + CYCLE_SECS, duration), CLASSES[int(p.argmax())])
-              for s, p in zip(starts, probs)]
+    starts  = _window_starts(len(y))
+    pieces  = [y[s : s + CYCLE_SAMPLES] for s in starts]
+    numbers = np.array([measure(piece) for piece in pieces])
+    probs   = np.array([listen(piece, n) for piece, n in zip(pieces, numbers)])
+    cycles  = [(s / SR, min(s / SR + CYCLE_SECS, duration), CLASSES[int(p.argmax())])
+               for s, p in zip(starts, probs)]
 
     mean_probs = probs.mean(axis=0)
     top_idx    = int(mean_probs.argmax())
@@ -326,22 +381,23 @@ def _analyze(audio_file) -> dict:
     confidence = float(mean_probs[top_idx])
 
     notes = [signal_note] if signal == "warn" else []
+    tiny  = _load()[1]
+    if np.mean((numbers < tiny["low"]) | (numbers > tiny["high"])) > UNUSUAL_WARN:
+        notes.append("This recording sounds unlike the ones the model learned from. A different stethoscope or "
+                     "microphone, or talking, can cause that. The result may be wrong.")
     if confidence < CONF_LOW:
         notes.append(f"Low model score ({confidence:.0%}). Treat this result as uncertain.")
 
     # ── explain the window that supports the answer most ─────────────────
     best   = int(probs[:, top_idx].argmax())
-    start  = starts[best]
-    offset = start / SR
-    audio  = y[start : start + CYCLE_SAMPLES]
+    offset = starts[best] / SR
+    audio  = pieces[best]
     probe  = _pad_or_trim(audio, CYCLE_SAMPLES)
 
-    # Occlusion: mute one second at a time and see how far the score falls
+    # Occlusion: leave out one second at a time and see how far the score falls
     heatmap_timeline = []
     for k in range(int(np.ceil(len(audio) / SR))):
-        muted = probe.copy()
-        muted[k * SR : (k + 1) * SR] = 0.0
-        drop = float(probs[best, top_idx] - _infer(_audio_to_tensor(muted))[top_idx])
+        drop = float(probs[best, top_idx] - listen(audio, without=k)[top_idx])
         heatmap_timeline.append((offset + k, min(offset + k + 1, duration), drop))
 
     t0, t1, best_drop = max(heatmap_timeline, key=lambda seg: seg[2])
@@ -350,6 +406,7 @@ def _analyze(audio_file) -> dict:
     mel  = librosa.feature.melspectrogram(y=probe, sr=SR, n_mels=N_MELS,
                                            n_fft=N_FFT, hop_length=HOP_LENGTH)
     spec = librosa.power_to_db(mel, ref=np.max)
+    tone_secs, tone_pitch = longest_tone(numbers[best])
 
     return {
         "label":            label,
@@ -364,6 +421,7 @@ def _analyze(audio_file) -> dict:
         "salient_clip":     y[int(t0 * SR) : int(t1 * SR)],
         "heatmap_timeline": heatmap_timeline,
         "evidence_regions": evidence_regions,
+        "tone":             {"seconds": tone_secs, "pitch": tone_pitch, "usual_without_wheeze": TONE_USUAL},
         "spec":             spec,
         "gradcam":          generate_gradcam(probe, target_label=label),
     }

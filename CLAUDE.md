@@ -28,6 +28,19 @@ Scope limit: describe the SOUND only. Never output a diagnosis.
 - Mel spectrogram params (MUST be identical in prep.py and predict.py):
   n_mels=64, n_fft=512, hop_length=128, sr=4000
   (n_fft=512 → 128ms window, resolves crackles which are 5-20ms transients)
+- The model's input is made by predict.pictures() and measure.measure().
+  train3.py imports both. Never write a second copy: a mismatch gives
+  confident nonsense.
+- prep.py, train.py, train2.py and metrics.py are the August version (single
+  breaths, picture only). The website uses the model made by train3.py.
+
+## The model — two experts, their evidence is added up (predict.listen)
+- Picture network: ResNet18 on the mel spectrogram. Counts half.
+- Measurement network: 6 tiny networks on 90 numbers from measure.py
+  (how long steady tones last, how sharp jumps are).
+- Both learn from adults (ICBHI) AND children (SPRSound). With a measurement
+  network trained on adults only, 85% of normal children's recordings were
+  called abnormal. So test every change on a stethoscope it never heard.
 
 ## Dataset — ICBHI 2017 Respiratory Sound Database, under data/
 Each X.wav has a matching X.txt in the same folder.
@@ -51,15 +64,18 @@ Patient ID = the number before the FIRST underscore.
    most important correctness rule in the project.
 2. SR = 4000 everywhere. The exact same sample rate in training and
    in prediction. A mismatch silently produces garbage output.
-3. One breath cycle = one training example. NOT one file.
-   ~920 files become ~6900 labelled cycles.
-4. The "normal" class heavily dominates. Use class-weighted loss and
-   report per-class recall, not just accuracy.
+3. Labels come from the breath cycles, never one label for a whole file.
+   train3.py learns from 5-second pieces (what the website analyses) plus
+   single breaths. A piece has a sound if any breath inside it has.
+4. The "normal" class heavily dominates. Balance the classes in training
+   and report per-class recall, not just accuracy.
 5. Normalise audio identically in training and prediction.
 
 ## File plan
 - prep.py     audio -> spectrogram PNGs in spectrograms/{train,test}/{class}/
-- train.py    ResNet18 transfer learning -> model.pth
+- train3.py   trains and tests the website's model -> model3.pth
+- train.py    ResNet18 transfer learning -> model.pth (August)
+- measure.py  90 plain measurements of up to 5 seconds of audio
 - predict.py  the analyze() function below
 - app.py      Streamlit dashboard
 - metrics.py  confusion matrix, per-class report, plots
@@ -75,7 +91,7 @@ def analyze(audio_file) -> dict with keys:
     spec         the spectrogram array (of window)
     window       (start_sec, end_sec) of the 5 s shown in spec and gradcam
     also: quality_reason, duration, gradcam, heatmap_timeline,
-    evidence_regions, salient_clip
+    evidence_regions, salient_clip, tone (longest steady tone)
 All times are seconds from the start of the recording.
 A refusal returns only: error, quality="rejected", quality_reason.
 Other files import ONLY this function. Do not change these key names —
@@ -93,7 +109,8 @@ Before predicting, reject with a clear message if:
 - silence, or RMS below 0.008
 - clipping above 10%, or signal less than 3 dB above the noise
   (limits measured on real ICBHI recordings, see predict.py)
-Top confidence < 0.5 is shown with a warning, not refused.
+Top confidence < 0.5 is shown with a warning, not refused. So is a recording
+that sounds unlike the training data (UNUSUAL_WARN in predict.py).
 Never crash. Never guess on unusable audio.
 Never fall back to an untrained model: raise ModelNotReady.
 
@@ -108,4 +125,6 @@ Never fall back to an untrained model: raise ModelNotReady.
 - Test on 10 files before processing all 920.
 - Never invent the dataset format — print a real file and check.
 - git commit after each file works. Never commit data/ or spectrograms/.
-  The trained model2.pth is the one exception: the live site needs it.
+  The trained model3.pth is the one exception: the live site needs it.
+- Choose settings by cross-validation on the training patients. The 26 ICBHI
+  test patients, SPRSound 2025 and KAUH are only for the final test.

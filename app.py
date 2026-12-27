@@ -272,10 +272,10 @@ with st.sidebar:
 
     with st.expander("📊 Model Benchmark & Architecture"):
         st.markdown(
-            "- **Architecture:** ResNet18, 4 classes\n"
+            "- **Architecture:** ResNet18 on the spectrogram + a small network on sound measurements\n"
             "- **Explainability:** Grad-CAM Layer4 Heatmaps & Occlusion Analysis\n"
-            "- **Evaluation Split:** Patient-Independent (100 train / 26 test)\n"
-            "- **Macro Recall:** `40.8%` (Baseline: `25.0%`)"
+            "- **Evaluation Split:** Patient-Independent (26 ICBHI patients never heard in training)\n"
+            "- **Macro Recall:** `42.6%` (Baseline: `25.0%`)"
         )
         if Path("confusion_matrix.png").exists():
             st.image("confusion_matrix.png", caption="Patient-Independent Confusion Matrix")
